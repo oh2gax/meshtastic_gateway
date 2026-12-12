@@ -43,7 +43,7 @@
 \pagestyle{fancy}
 \fancyhf{}
 \fancyhead[L]{\small\itshape Meshtastic Gateway --- how to read and use the web page}
-\fancyhead[R]{\small\itshape User guide, version 1.21 --- December 2026}
+\fancyhead[R]{\small\itshape User guide, version 1.22 --- December 2026}
 \fancyfoot[C]{\small\thepage}
 \renewcommand{\headrulewidth}{0.3pt}
 \hypersetup{pdftitle={Meshtastic Gateway - User guide},pdfauthor={Otso Laakso, OH2GAX}}
@@ -69,7 +69,7 @@
 \begin{document}
 \thispagestyle{plain}
 \begin{center}
-{\small Meshtastic Gateway project \quad$\cdot$\quad User guide, version 1.21 \quad$\cdot$\quad 12 December 2026}\par\vspace{10pt}
+{\small Meshtastic Gateway project \quad$\cdot$\quad User guide, version 1.22 \quad$\cdot$\quad 12 December 2026}\par\vspace{10pt}
 {\LARGE\bfseries Meshtastic Gateway}\par\vspace{5pt}
 {\large\bfseries How to read and use the web page:\\ nodes, messages, the map, services and the gateway itself}\par\vspace{8pt}
 {\normalsize Otso Laakso (OH2GAX)}\par
@@ -300,7 +300,7 @@ The map shows the last known position of every node that has sent one and was he
 \item \textbf{Circles}: \textcolor{ackY}{green} when the node was heard in the last 15 minutes, \textcolor{accent}{blue} when earlier. Point at a circle to see the short name; click it for the details: name, ID, hardware, last seen, position time, RSSI/SNR, coordinates, hops and the distance from the gateway, with links to \ui{Details} (the node page), \ui{Chat} and \ui{Traceroute}. The details stay open while the map refreshes.
 \item The \textbf{signal} (RSSI/SNR) in the list and in the details follows the same rules as in Active Nodes: the node's own values from when it was last heard directly, or grey values when it has only been heard via relays; the details then also show the current relayed values.
 \item \textbf{From Active Nodes}: the map button on a node's row opens the map zoomed to that node, with its details open and the node highlighted in the list.
-\item \textbf{The list on the left} has the same nodes with ID, hops, signal and distance from the gateway (the gateway's own radio needs a position for the distances). Click a node to zoom to it. \ui{Sort} orders the list by last seen, distance, name or hops, and the button next to it reverses the order; the choice is remembered.
+\item \textbf{The list on the left} has the same nodes with ID, hops, signal and distance from the gateway (the gateway's own radio needs a position for the distances), and on the right how long ago each was heard, e.g.\ \ui{6 min} (point at it for the exact time; the details of a circle show it too). Click a node to zoom to it. \ui{Sort} orders the list by last seen, distance, name or hops, and the button next to it reverses the order; the choice is remembered.
 \item \textbf{Search}: the box above the list finds nodes by name, short name, ID or hardware; with several words, all must match. The list shows only the matches and the other nodes fade on the map. \ui{Enter} zooms to the first match, \ui{Esc} clears the box, and \ui{/} jumps to it from anywhere on the page. When nothing matches, links offer a longer map window; the search is kept when you change the window.
 \item \textbf{Tracks}: tick \ui{track} for a node to draw where it has been; the \ui{Tracks} panel above the list chooses the time (see below).
 \item \ui{Refresh} redraws the map every 2, 5 or 10 seconds without reloading the page, so a moving node is followed.

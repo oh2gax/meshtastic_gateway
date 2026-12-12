@@ -9,6 +9,9 @@ User-facing notes are in `doc/whats_new.md` (shown in the What's new window).
 ## [2026-12-12]
 
 ### Added (late afternoon)
+- **Map: last heard in the node list** (*6 min*, right column under *track*, the track's position count below it)
+  and in the popup after *Last seen*. Counted against the gateway's clock: `/map/data` returns `now`. List items
+  are a small grid (`.ni-grid`) so the signal line uses the whole width.
 - **Active Nodes: *Last heard* column** (*< 1 min*, *15 min*, *2 h 5 min*, *3 d 4 h*). Filled on the page from
   `data-ts` against the gateway's clock (`server_now` → offset to the browser clock), every 30 s and in
   `mgLivePrep.nodes` before a soft-refresh swap, so the server HTML stays the same between refreshes. Sortable

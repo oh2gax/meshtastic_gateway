@@ -5110,7 +5110,7 @@ def map_data():
             "newer_id": newer_ids.get(r["node_id"]),
         })
     home = [own_lat, own_lon] if own_lat is not None and own_lon is not None else None
-    return jsonify({"nodes": nodes, "t0": t0, "t1": t1, "home": home})
+    return jsonify({"nodes": nodes, "t0": t0, "t1": t1, "home": home, "now": now_ts})
 
 
 def _track_window() -> Tuple[int, int]:

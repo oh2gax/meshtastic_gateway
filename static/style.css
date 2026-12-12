@@ -208,6 +208,8 @@ pre.debugbox, .logbox {
 [data-bs-theme="dark"] #map .leaflet-bar a { background-color: rgba(24, 28, 35, .55); color: #e6e9ef; border-bottom-color: rgba(255, 255, 255, .12); }
 [data-bs-theme="dark"] #map .leaflet-bar a:hover, [data-bs-theme="dark"] #map .leaflet-bar a:focus-visible { background-color: rgba(24, 28, 35, .92); }
 [data-bs-theme="dark"] #map .leaflet-bar a.leaflet-disabled { color: #6b7280; background-color: rgba(24, 28, 35, .4); }
+.ni-grid { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: .5rem; align-items: baseline; }
+.ni-grid .ni-wide { grid-column: 1 / -1; }
 .chip-oldid { text-decoration: none; background: var(--mg-surface-2); color: var(--mg-muted); border: 1px dashed var(--mg-border); font-weight: 500; }
 a.chip-oldid:hover { color: var(--mg-accent); border-color: var(--mg-accent); }
 .map-search, .mg-search { position: relative; }

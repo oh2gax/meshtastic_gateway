@@ -9,6 +9,10 @@ User-facing notes are in `doc/whats_new.md` (shown in the What's new window).
 ## [2026-12-12]
 
 ### Added (late afternoon)
+- **Map search.** Search box above the node list (`#mapSearch`): all words must occur in name, short name, ID or
+  hardware; the list is filtered (`N of M nodes · show all`), the other markers fade (`applySearchToMarkers()`,
+  also after each refresh), Enter zooms to the first match, Esc clears, `/` focuses the box. No match: links to
+  longer windows. Kept in sessionStorage (`mg-map-search`).
 - **Bigger map.** On screens ≥ 768 px the Map is a flex layout: fixed side column (300 px, 340 px from 1400 px)
   and the map takes the rest. `fitMap()` sets the map height to the window bottom (min 420 px) and the side
   column to the same height, the node list scrolling inside (`.map-nodes`); when the side column cannot fit
@@ -59,6 +63,13 @@ User-facing notes are in `doc/whats_new.md` (shown in the What's new window).
   routes, and the template uses `MAP_WINDOW = {{ window|tojson }}` with `encodeURIComponent`.
 
 ### Fixed
+- Map list in *Last* mode left out nodes with a track in the chosen time when they had not been heard within the
+  map window (e.g. a tracker quiet for 2 h with *Last 6 hours*); `/map/data` now always adds the nodes with
+  track points in the period (`in_window: false`, shown as *older*), not only with `period=1`.
+- Positions from a node whose clock runs ahead: a fix time more than an hour after the receive time now gets the
+  receive time (before: the point was dropped, or stored with the future time before the earlier fix), and
+  `upsert_node()` no longer stores a future `last_pos_ts`. `positions_prune()` removes rows more than an hour
+  (before: a day) ahead and repairs future `nodes.last_pos_ts`.
 - Pages jumped to the top after a filter or a form: the Service log filters now swap only the log card
   (`fetch` + `DOMParser`, `history.replaceState`, form actions updated), and `base.html` remembers the scroll
   position when a POST form is sent (also via `form.submit()` from the switches) and restores it when the page

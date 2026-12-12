@@ -43,7 +43,7 @@
 \pagestyle{fancy}
 \fancyhf{}
 \fancyhead[L]{\small\itshape Meshtastic Gateway --- how to read and use the web page}
-\fancyhead[R]{\small\itshape User guide, version 1.17 --- December 2026}
+\fancyhead[R]{\small\itshape User guide, version 1.18 --- December 2026}
 \fancyfoot[C]{\small\thepage}
 \renewcommand{\headrulewidth}{0.3pt}
 \hypersetup{pdftitle={Meshtastic Gateway - User guide},pdfauthor={Otso Laakso, OH2GAX}}
@@ -69,7 +69,7 @@
 \begin{document}
 \thispagestyle{plain}
 \begin{center}
-{\small Meshtastic Gateway project \quad$\cdot$\quad User guide, version 1.17 \quad$\cdot$\quad 12 December 2026}\par\vspace{10pt}
+{\small Meshtastic Gateway project \quad$\cdot$\quad User guide, version 1.18 \quad$\cdot$\quad 12 December 2026}\par\vspace{10pt}
 {\LARGE\bfseries Meshtastic Gateway}\par\vspace{5pt}
 {\large\bfseries How to read and use the web page:\\ nodes, messages, the map, services and the gateway itself}\par\vspace{8pt}
 {\normalsize Otso Laakso (OH2GAX)}\par
@@ -297,6 +297,7 @@ The map shows the last known position of every node that has sent one and was he
 \item The \textbf{signal} (RSSI/SNR) in the list and in the details follows the same rules as in Active Nodes: the node's own values from when it was last heard directly, or grey values when it has only been heard via relays; the details then also show the current relayed values.
 \item \textbf{From Active Nodes}: the map button on a node's row opens the map zoomed to that node, with its details open and the node highlighted in the list.
 \item \textbf{The list on the left} has the same nodes with ID, hops, signal and distance from the gateway (the gateway's own radio needs a position for the distances). Click a node to zoom to it. \ui{Sort} orders the list by last seen, distance, name or hops, and the button next to it reverses the order; the choice is remembered.
+\item \textbf{Search}: the box above the list finds nodes by name, short name, ID or hardware; with several words, all must match. The list shows only the matches and the other nodes fade on the map. \ui{Enter} zooms to the first match, \ui{Esc} clears the box, and \ui{/} jumps to it from anywhere on the page. When nothing matches, links offer a longer map window; the search is kept when you change the window.
 \item \textbf{Tracks}: tick \ui{track} for a node to draw where it has been; the \ui{Tracks} panel above the list chooses the time (see below).
 \item \ui{Refresh} redraws the map every 2, 5 or 10 seconds without reloading the page, so a moving node is followed.
 \end{itemize}
@@ -308,8 +309,10 @@ The map shows the last known position of every node that has sent one and was he
 \lead{Tracks.} The gateway keeps every position it hears for 30~days (the time can be changed on the Status page, Section~\ref{sec:status}). The \ui{Tracks} panel at the top left chooses which part of that history is drawn:
 \begin{itemize}[leftmargin=1.2em]
 \item \ui{Last} --- the latest \ui{15~min} to \ui{30~days}, \ui{1~hour} by default. The track grows live as new positions arrive.
-\item \ui{Day / time} --- a chosen day and time range, for example yesterday from 12:00 to 15:00. Pick the day in the calendar or step with \ui{$<$} and \ui{$>$}; \ui{Whole day} sets 00:00--23:59, \ui{Today} goes back to today. If the end time is earlier than the start time, the range runs over midnight into the next day. The times are read in the zone of the \ui{UTC} / \ui{Local} switch, as the note under the boxes says. In this mode the list also shows nodes that were not heard within the map window but have a track in the chosen time (marked \ui{older}).
+\item \ui{Day / time} --- a chosen day and time range, for example yesterday from 12:00 to 15:00. Pick the day in the calendar or step with \ui{$<$} and \ui{$>$}; \ui{Whole day} sets 00:00--23:59, \ui{Today} goes back to today. If the end time is earlier than the start time, the range runs over midnight into the next day. The times are read in the zone of the \ui{UTC} / \ui{Local} switch, as the note under the boxes says.
 \end{itemize}
+In both modes the list also shows the nodes that were not heard within the map window but have a track in the chosen time (marked \ui{older}): with the \ui{2h} window and \ui{Last} 6~hours, a tracker that went quiet three hours ago is still listed.
+
 Under a node's \ui{track} box the list shows how many positions it has in the chosen time. The panel lists the ticked nodes in their track colours with the number of positions and the distance travelled; click one to zoom to its track. \ui{Zoom to tracks} shows them all, \ui{Clear} removes them, and a link offers to tick all nodes that have a track in the chosen time. On the map, a hollow circle marks the start of a track and a filled one its end; the small dots are the positions in between --- point at one to see when the node was there. Click a track for its summary. The ticked nodes and the chosen time are kept while you move between pages.
 
 \fig{map_period.jpg}{1.0}{\ui{Day / time}: yesterday from 06:00 to 15:00. The car drove to the city in the morning (blue, from the hollow start circle to the filled end), the bike tracker went round the bay in the afternoon (red).}

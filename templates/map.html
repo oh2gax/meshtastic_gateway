@@ -72,6 +72,12 @@
         <div class="d-flex justify-content-between align-items-center mb-2 px-1">
           <div class="card-title-sm mb-0">Nodes <span class="text-lowercase fw-normal">(click to zoom)</span></div>
         </div>
+        <div class="map-search mb-2 px-1">
+          <i class="bi bi-search"></i>
+          <input type="search" id="mapSearch" class="form-control form-control-sm" placeholder="Search name or ID"
+                 autocomplete="off" spellcheck="false" aria-label="Search nodes"
+                 title="Filters the list and fades the other nodes on the map. Enter: zoom to the first match. Esc: clear. Shortcut: /">
+        </div>
         <div class="d-flex align-items-center gap-1 mb-2 px-1">
           <span class="small text-body-secondary">Sort</span>
           <select id="mapSort" class="form-select form-select-sm" style="width:auto">
@@ -371,14 +377,74 @@
     if (item) item.scrollIntoView({block: "nearest"});
   }
 
+  // ---- Search: filters the list, fades the other nodes on the map ----
+  const SEARCH_KEY = "mg-map-search";
+  const searchEl = document.getElementById("mapSearch");
+  try { searchEl.value = sessionStorage.getItem(SEARCH_KEY) || ""; } catch (e) {}
+  let searchHits = null;          // Set of matching node ids, or null when not searching
+  let shownNodes = [];            // the list as shown (sorted, filtered)
+  function searchTerms() { return searchEl.value.trim().toLowerCase().split(/\s+/).filter(Boolean); }
+  function nodeMatches(n, terms) {
+    const hay = [n.name, n.short, n.node_id, n.hw].join(" ").toLowerCase();
+    return terms.every(t => hay.includes(t));
+  }
+  function applySearchToMarkers() {
+    for (const [id, m] of markers) {
+      const on = !searchHits || searchHits.has(id);
+      m.setStyle({opacity: on ? 1 : 0.25, fillOpacity: on ? 0.85 : 0.15});
+      if (on && searchHits && markerLayer.hasLayer(m)) m.bringToFront();
+    }
+  }
+  function zoomToNode(n) {
+    map.setView([n.lat, n.lon], Math.max(map.getZoom(), 15));
+    const m = markers.get(n.node_id);
+    if (m) m.openPopup();
+  }
+  searchEl.addEventListener("input", () => {
+    try { sessionStorage.setItem(SEARCH_KEY, searchEl.value); } catch (e) {}
+    setNodeList(lastNodes); applySearchToMarkers();
+  });
+  searchEl.addEventListener("keydown", ev => {
+    if (ev.key === "Enter") { ev.preventDefault(); if (searchHits && shownNodes.length) zoomToNode(shownNodes[0]); }
+    else if (ev.key === "Escape" && searchEl.value) { ev.preventDefault(); searchEl.value = ""; searchEl.dispatchEvent(new Event("input")); }
+  });
+  document.addEventListener("keydown", ev => {
+    if (ev.key !== "/" || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+    const t = ev.target;
+    if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+    ev.preventDefault(); searchEl.focus(); searchEl.select();
+  });
+
   function setNodeList(nodes) {
     lastNodes = nodes;
     nodes = sortNodes(nodes);
     const el = document.getElementById("nodeList");
     el.innerHTML = "";
-    if (!nodes.length) {
+    const terms = searchTerms();
+    const all = nodes.length;
+    if (terms.length) nodes = nodes.filter(n => nodeMatches(n, terms));
+    searchHits = terms.length ? new Set(nodes.map(n => n.node_id)) : null;
+    shownNodes = nodes;
+    if (!all) {
       el.innerHTML = '<div class="empty-state small"><i class="bi bi-geo"></i>No positions in this window.</div>';
       return;
+    }
+    if (terms.length && !nodes.length) {
+      const order = ["2h", "6h", "1d", "1w", "1m"];
+      const longer = order.slice(order.indexOf(MAP_WINDOW) + 1)
+        .map(w => `<a href="/map?window=${w}">${w}</a>`).join(" · ");
+      el.innerHTML = `<div class="empty-state small"><i class="bi bi-search"></i>No node matching <b>${esc(searchEl.value.trim())}</b>
+        among the ${all} on the map (window ${esc(MAP_WINDOW)}).${longer ? `<div class="mt-1">Longer window: ${longer}</div>` : ""}</div>`;
+      return;
+    }
+    if (terms.length) {
+      const info = document.createElement("div");
+      info.className = "small text-body-secondary px-1 mb-1";
+      info.innerHTML = `${nodes.length} of ${all} node${all === 1 ? "" : "s"} · <a href="#" class="map-search-clear">show all</a>`;
+      info.querySelector("a").addEventListener("click", ev => {
+        ev.preventDefault(); searchEl.value = ""; searchEl.dispatchEvent(new Event("input"));
+      });
+      el.appendChild(info);
     }
     for (const n of nodes) {
       const item = document.createElement("div");
@@ -471,6 +537,7 @@
       }
       m.addTo(markerLayer);
     }
+    applySearchToMarkers();
 
     if (openId && markers.has(openId) && markerLayer.hasLayer(markers.get(openId))) markers.get(openId).openPopup();
     focusNode(data.nodes);

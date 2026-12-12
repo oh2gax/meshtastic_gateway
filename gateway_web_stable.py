@@ -1420,6 +1420,8 @@ def upsert_node(conn: sqlite3.Connection,
 
     if pos_ts is None and (lat is not None and lon is not None):
         pos_ts = seen_ts
+    if pos_ts and pos_ts > utc_ts() + 3600:     # a node whose clock runs ahead
+        pos_ts = seen_ts
     pos_iso = iso_utc(pos_ts) if pos_ts else None
 
     with DB_LOCK:
@@ -1516,8 +1518,9 @@ def position_retention_days(conn: sqlite3.Connection) -> int:
 
 
 def positions_prune(conn: sqlite3.Connection, retention_days: int, now: Optional[int] = None) -> int:
-    """Remove position rows older than the retention (and rows dated more than a
-    day in the future), one node at a time so the database is never locked long."""
+    """Remove position rows older than the retention (and rows dated more than an
+    hour in the future), one node at a time so the database is never locked long.
+    Also repairs a node's position time that lies in the future."""
     now = int(now if now is not None else utc_ts())
     cutoff = now - int(retention_days) * 86400
     with DB_LOCK:
@@ -1527,9 +1530,17 @@ def positions_prune(conn: sqlite3.Connection, retention_days: int, now: Optional
         with DB_LOCK:
             cur = conn.cursor()
             cur.execute("DELETE FROM positions WHERE node_id = ? AND (ts < ? OR ts > ?)",
-                        (nid, cutoff, now + 86400))
+                        (nid, cutoff, now + 3600))
             removed += cur.rowcount or 0
             conn.commit()
+    with DB_LOCK:
+        conn.execute("""
+        UPDATE nodes SET last_pos_ts = MIN(COALESCE(last_seen_ts, ?), ?),
+                         last_pos_iso = CASE WHEN last_seen_ts IS NOT NULL AND last_seen_ts <= ?
+                                             THEN last_seen_iso ELSE ? END
+        WHERE last_pos_ts > ?
+        """, (now, now, now, iso_utc(now), now + 3600))
+        conn.commit()
     return removed
 
 
@@ -3745,10 +3756,12 @@ class Gateway:
 
             if pos:
                 # The fix time from the node; the receive time when it has none or
-                # it is clearly wrong (a node without a proper clock).
+                # it is clearly wrong (a node without a proper clock, or one that
+                # runs ahead: a fix cannot be newer than the packet).
                 p_ts = int(pos.get("time") or 0)
-                if not p_ts or abs(p_ts - int(rx_time or utc_ts())) > 7 * 86400:
-                    p_ts = int(rx_time or utc_ts())
+                rx_ts = int(rx_time or utc_ts())
+                if not p_ts or abs(p_ts - rx_ts) > 7 * 86400 or p_ts > rx_ts + 3600:
+                    p_ts = rx_ts
                 insert_position(self.db, from_id or "", p_ts, pos["lat"], pos["lon"], pos.get("alt"))
 
         except Exception as e:
@@ -4963,11 +4976,11 @@ def map_data():
     window = normalize_window(request.args.get("window"))
     win_sec = parse_window_to_seconds(window)
     # Track period of the side panel: the number of track points per node in it.
-    # With period=1 (a chosen day / time), nodes with a track in it are listed
-    # even when they were not heard within the window.
+    # Nodes with a track in it are listed even when they were not heard within
+    # the window (e.g. "the last 6 hours" with the 2h window, or a chosen day).
     t0, t1 = _track_window()
     counts = track_counts(DB_CONN, t0, t1)
-    extra = {k for k, v in counts.items() if v} if request.args.get("period") == "1" else set()
+    extra = {k for k, v in counts.items() if v}
     rows = list_nodes_with_position(DB_CONN, win_sec, extra)
 
     # Gateway's own last known position (for distance calc).

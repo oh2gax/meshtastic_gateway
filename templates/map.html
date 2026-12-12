@@ -128,7 +128,33 @@
     }[c]));
   }
 
-  const map = L.map('map').setView([{{ center_lat }}, {{ center_lon }}], {{ 12 if rows|length else 10 }});
+  // Start view: where the map was left last time (this browser), else the
+  // gateway's own position, else the latest node. Opening the map for one node
+  // or a traceroute route still moves there (further down).
+  let HOME = {{ home|tojson }};
+  const VIEW_KEY = "mg-map-view";
+  function savedView() {
+    try {
+      const v = JSON.parse(localStorage.getItem(VIEW_KEY) || "null");
+      if (v && isFinite(v.lat) && isFinite(v.lon) && isFinite(v.z) && Math.abs(v.lat) <= 90) return v;
+    } catch (e) {}
+    return null;
+  }
+  const map = L.map('map');
+  {
+    const v = savedView();
+    if (v) map.setView([v.lat, ((v.lon + 540) % 360) - 180], Math.min(19, Math.max(1, v.z)));
+    else if (HOME) map.setView(HOME, 12);
+    else map.setView([{{ center_lat }}, {{ center_lon }}], {{ 12 if rows|length else 10 }});
+  }
+  let viewTimer = null;
+  map.on("moveend", () => {
+    clearTimeout(viewTimer);
+    viewTimer = setTimeout(() => {
+      const c = map.getCenter();
+      try { localStorage.setItem(VIEW_KEY, JSON.stringify({lat: +c.lat.toFixed(5), lon: +c.lng.toFixed(5), z: map.getZoom()})); } catch (e) {}
+    }, 300);
+  });
 
   // On a computer screen the map fills the window down to the bottom edge and
   // the side column is as tall as the map (its node list scrolls). Phones keep
@@ -159,17 +185,32 @@
     Array.from(mapSide.children).forEach(c => { if (!c.classList.contains('map-nodes')) ro.observe(c); });
   }
 
-  // Full screen button under the zoom buttons (where the browser allows it).
-  if (document.fullscreenEnabled) {
-    const box = document.getElementById('mapBox');
-    const FsControl = L.Control.extend({
-      options: { position: 'topleft' },
-      onAdd() {
-        const bar = L.DomUtil.create('div', 'leaflet-bar mg-fs');
-        const a = L.DomUtil.create('a', '', bar);
+  // Under the zoom buttons: Home (the gateway's own position) and full screen
+  // (where the browser allows it).
+  let homeBtn = null;
+  function updateHomeBtn() {
+    if (!homeBtn) return;
+    homeBtn.classList.toggle("leaflet-disabled", !HOME);
+    homeBtn.title = HOME ? "Home: the gateway's position" : "Home: the gateway's position is not known yet";
+  }
+  const ToolsControl = L.Control.extend({
+    options: { position: 'topleft' },
+    onAdd() {
+      const bar = L.DomUtil.create('div', 'leaflet-bar mg-tools');
+      L.DomEvent.disableClickPropagation(bar);
+      homeBtn = L.DomUtil.create('a', 'mg-home', bar);
+      homeBtn.href = '#'; homeBtn.setAttribute('role', 'button');
+      homeBtn.innerHTML = '<i class="bi bi-house"></i>';
+      L.DomEvent.on(homeBtn, 'click', ev => {
+        L.DomEvent.preventDefault(ev);
+        if (HOME) map.setView(HOME, Math.max(map.getZoom(), 12));
+      });
+      updateHomeBtn();
+      if (document.fullscreenEnabled) {
+        const box = document.getElementById('mapBox');
+        const a = L.DomUtil.create('a', 'mg-fs', bar);
         a.href = '#'; a.setAttribute('role', 'button');
         a.title = 'Full screen'; a.innerHTML = '<i class="bi bi-arrows-fullscreen"></i>';
-        L.DomEvent.disableClickPropagation(bar);
         L.DomEvent.on(a, 'click', ev => {
           L.DomEvent.preventDefault(ev);
           if (document.fullscreenElement) document.exitFullscreen();
@@ -181,11 +222,11 @@
           a.innerHTML = on ? '<i class="bi bi-fullscreen-exit"></i>' : '<i class="bi bi-arrows-fullscreen"></i>';
           setTimeout(fitMap, 50);
         });
-        return bar;
       }
-    });
-    new FsControl().addTo(map);
-  }
+      return bar;
+    }
+  });
+  new ToolsControl().addTo(map);
 
   // Theme-aware tile layers: standard OSM for light, CARTO Dark Matter for dark.
   const lightTiles = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
@@ -397,6 +438,7 @@
     const res = await fetch("/map/data?" + q.toString(), {cache:"no-store"});
     const data = await res.json();
     document.getElementById("markerCount").textContent = data.nodes.length.toString();
+    if (data.home) { HOME = data.home; updateHomeBtn(); }
 
     setNodeList(data.nodes);
 

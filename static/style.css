@@ -196,8 +196,19 @@ pre.debugbox, .logbox {
 @media (min-width: 1400px) { .map-side { flex-basis: 340px; width: 340px; } }
 .map-box:fullscreen { background: var(--bs-body-bg); }
 .map-box:fullscreen #map { height: 100% !important; border: 0; border-radius: 0; }
-.mg-fs a { display: flex !important; align-items: center; justify-content: center; font-size: 15px; color: #333; }
-[data-bs-theme="dark"] .mg-fs a { color: #333; }
+/* Map buttons (zoom, Home, full screen): see-through until pointed at. */
+#map .leaflet-bar { border-color: rgba(0, 0, 0, .18); background: none; }
+#map .leaflet-bar a {
+  background-color: rgba(255, 255, 255, .55); color: #222; border-bottom-color: rgba(0, 0, 0, .12);
+  -webkit-backdrop-filter: blur(2px); backdrop-filter: blur(2px); transition: background-color .15s;
+}
+#map .leaflet-bar a:hover, #map .leaflet-bar a:focus-visible { background-color: rgba(255, 255, 255, .92); }
+#map .leaflet-bar a.leaflet-disabled { color: #999; background-color: rgba(244, 244, 244, .45); }
+[data-bs-theme="dark"] #map .leaflet-bar { border-color: rgba(255, 255, 255, .18); }
+[data-bs-theme="dark"] #map .leaflet-bar a { background-color: rgba(24, 28, 35, .55); color: #e6e9ef; border-bottom-color: rgba(255, 255, 255, .12); }
+[data-bs-theme="dark"] #map .leaflet-bar a:hover, [data-bs-theme="dark"] #map .leaflet-bar a:focus-visible { background-color: rgba(24, 28, 35, .92); }
+[data-bs-theme="dark"] #map .leaflet-bar a.leaflet-disabled { color: #6b7280; background-color: rgba(24, 28, 35, .4); }
+.mg-tools a { display: flex !important; align-items: center; justify-content: center; font-size: 15px; }
 [data-bs-theme="dark"] .leaflet-popup-content-wrapper,
 [data-bs-theme="dark"] .leaflet-popup-tip { background: #1b2028; color: #e6e9ef; }
 [data-bs-theme="dark"] .leaflet-container a { color: #8ab4f8; }

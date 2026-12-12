@@ -16,6 +16,12 @@ User-facing notes are in `doc/whats_new.md` (shown in the What's new window).
   window resize and by a `ResizeObserver` on the Tracks and Refresh cards. Phones keep the stacked layout.
   Full-screen control (Leaflet control under the zoom, Fullscreen API on `#mapBox`, hidden where
   `document.fullscreenEnabled` is false, e.g. iPhone Safari).
+- **Map view remembered, Home button.** Centre and zoom saved on `moveend` in localStorage (`mg-map-view`,
+  validated, zoom clamped 1–19) and restored on load; without one the map starts at the gateway's own position
+  (`node_position(my_id)`, passed as `home`), then the latest node as before. `?focus=` and `?trace=` still move
+  the map after load. `/map/data` returns `home` too, so the button works once the position becomes known.
+  Home and full screen are one `leaflet-bar` group (`ToolsControl`); Home keeps the zoom if it is 12 or more.
+  Map buttons see-through (`rgba` + `backdrop-filter`, solid on hover), with dark-mode colours.
 - **Wider pages.** `.container-xl` grows to 1840 px (before 1440) from 1400 px up, with 1.25 rem side padding;
   `base.html` has a `main_class` block for pages that need another container.
 

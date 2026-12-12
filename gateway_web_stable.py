@@ -4884,7 +4884,8 @@ def map_view():
     focus = (request.args.get("focus", "") or "").strip()
     if not re.fullmatch(r"![0-9a-fA-F]{8}", focus):
         focus = ""
-    return render_template("map.html", host=HOST, rows=rows, window=window,
+    home = node_position(DB_CONN, gateway.my_id)    # the gateway's own position, for the Home button
+    return render_template("map.html", host=HOST, rows=rows, window=window, home=list(home) if home else None,
                            track_default_min=DEFAULT_MAP_TRACK_POINTS,
                            pos_oldest_ts=positions_oldest_ts(DB_CONN),
                            pos_retention_days=position_retention_days(DB_CONN),
@@ -5036,7 +5037,8 @@ def map_data():
             "track_pts": counts.get(r["node_id"], 0),
             "in_window": (last_seen_ts or 0) >= now_ts - win_sec,
         })
-    return jsonify({"nodes": nodes, "t0": t0, "t1": t1})
+    home = [own_lat, own_lon] if own_lat is not None and own_lon is not None else None
+    return jsonify({"nodes": nodes, "t0": t0, "t1": t1, "home": home})
 
 
 def _track_window() -> Tuple[int, int]:

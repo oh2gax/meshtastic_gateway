@@ -43,7 +43,7 @@
 \pagestyle{fancy}
 \fancyhf{}
 \fancyhead[L]{\small\itshape Meshtastic Gateway --- how to read and use the web page}
-\fancyhead[R]{\small\itshape User guide, version 1.14 --- December 2026}
+\fancyhead[R]{\small\itshape User guide, version 1.15 --- December 2026}
 \fancyfoot[C]{\small\thepage}
 \renewcommand{\headrulewidth}{0.3pt}
 \hypersetup{pdftitle={Meshtastic Gateway - User guide},pdfauthor={Otso Laakso, OH2GAX}}
@@ -69,7 +69,7 @@
 \begin{document}
 \thispagestyle{plain}
 \begin{center}
-{\small Meshtastic Gateway project \quad$\cdot$\quad User guide, version 1.14 \quad$\cdot$\quad 12 December 2026}\par\vspace{10pt}
+{\small Meshtastic Gateway project \quad$\cdot$\quad User guide, version 1.15 \quad$\cdot$\quad 12 December 2026}\par\vspace{10pt}
 {\LARGE\bfseries Meshtastic Gateway}\par\vspace{5pt}
 {\large\bfseries How to read and use the web page:\\ nodes, messages, the map, services and the gateway itself}\par\vspace{8pt}
 {\normalsize Otso Laakso (OH2GAX)}\par
@@ -79,7 +79,7 @@
 
 \infobox{In short.}{A Meshtastic radio (a Heltec V3 or V4) sits on the home WiFi. The gateway, a small Python program on a Raspberry Pi, keeps a connection to it open day and night, stores everything the radio hears in a database and shows it in a web page that any computer or phone on the home network can open. In one page you can:
 \begin{itemize}[leftmargin=1.2em]
-\item \textbf{see who is on the mesh} --- every node heard, how strong and how many hops away it is, where it is on a map, and the exact path to it with a traceroute (Sections~\ref{sec:nodes}, \ref{sec:map} and~\ref{sec:trace});
+\item \textbf{see who is on the mesh} --- every node heard, how strong and how many hops away it is, where it is on a map, the exact path to it with a traceroute, who hears whom, and a page for each node with its signal history (Sections~\ref{sec:nodes}, \ref{sec:node}, \ref{sec:map} and~\ref{sec:trace});
 \item \textbf{read and send messages} --- private direct messages with delivery marks, a chat view per node, and the public channels (Sections~\ref{sec:inbox}--\ref{sec:send});
 \item \textbf{answer questions from the field automatically} --- a node can send \cmd{wx EFHK}, \cmd{taf EFHK}, \cmd{cmd solar}, \cmd{cmd wspr} or \cmd{cmd trace} to the gateway and gets the weather, the solar conditions, the WSPR propagation or the route to itself back over the mesh (Section~\ref{sec:services});
 \item \textbf{follow batteries and sensors} --- line graphs of the battery, voltage, temperature, humidity and other values the nodes send, up to a year back (Section~\ref{sec:telemetry});
@@ -197,9 +197,21 @@ Distance & How far the node's last position is from the gateway's own position, 
 
 \lead{Sorting.} Click a column heading --- \ui{Last seen}, \ui{Name}, \ui{RSSI}, \ui{SNR}, \ui{Hops} or \ui{Distance} --- to sort the list by it; click again to reverse the order. The heading shows $\blacktriangle$ or $\blacktriangledown$. Nodes without a value (no position, no name \dots) always come last, and when sorting by RSSI or SNR the grey relay values come after the nodes' own direct values. The page remembers the order, also when it refreshes itself; at first it is the newest first.
 
-The buttons at the end of a row are, from the left: the green \textbf{traceroute} button with its small \ui{$\blacktriangledown$} (Section~\ref{sec:trace}), the \textbf{map} button, which opens the Map zoomed to the node with its details open (grey when the node's position is not known), the \textbf{graph} button, which opens the node's telemetry graphs (Section~\ref{sec:telemetry}; grey when the node has sent no telemetry), \ui{Chat} with that node and the \ui{Send} form addressed to it.
+Click a node's \textbf{name} to open its node page (Section~\ref{sec:node}). The buttons at the end of a row are, from the left: the green \textbf{traceroute} button with its small \ui{$\blacktriangledown$} (Section~\ref{sec:trace}), the \textbf{map} button, which opens the Map zoomed to the node with its details open (grey when the node's position is not known), the \textbf{graph} button, which opens the node's telemetry graphs (Section~\ref{sec:telemetry}; grey when the node has sent no telemetry), \ui{Chat} with that node and the \ui{Send} form addressed to it.
 
 \infobox{Reading the list.}{Nodes with 0~hops and a good SNR are your direct neighbours: these are the ones that carry your messages into the mesh. A node that is heard only with 3--4~hops is far away or behind hills; DMs to it take longer and are more often marked \ackS{} (Section~\ref{sec:outbox}).}
+
+\section{Node page}\label{sec:node}
+\fig{node.jpg}{1.0}{The node page of \emph{Lake Base}: its details on the left, and the signal history of the last 7~days on the right --- it is usually heard via one relay (hops~1), but directly in the early mornings, when the RSSI and SNR graphs have values. Its battery, sensor and neighbour information follow further down.}
+
+Every node has its own page with everything the gateway knows about it. It opens from the node's name in Active Nodes, from \ui{Details} in its popup on the map, and from the name at the top of a chat.
+\begin{itemize}[leftmargin=1.2em]
+\item \textbf{Details}: long and short name, node number, hardware, when it was last heard, hops, its signal (the last direct values and, when it is now heard via a relay, the relay's values in grey, as in Active Nodes), and its position with the distance from the gateway and how many positions are stored.
+\item \textbf{Buttons} at the top: \ui{Chat}, \ui{Send}, \ui{Traceroute} (starts one at once), \ui{Map} (zoomed to the node) and \ui{Telemetry} when the node sends telemetry.
+\item \textbf{Signal history}: the gateway measures every node it hears, in 30-minute steps --- the mean \textbf{RSSI} and \textbf{SNR} of the packets heard directly, the \textbf{fewest hops} and the number of \textbf{packets} heard. Gaps in the RSSI and SNR graphs mean the node was only heard via relays then. The graphs work as on the Telemetry tab (Section~\ref{sec:telemetry}): 24\,h to 1\,year, pointing, zooming and CSV; the node's telemetry graphs follow below them. The history is kept as long as telemetry (365~days by default).
+\item \textbf{Neighbours}: the nodes that have heard this node or that it has heard in the last 30~days, with the SNR each way and where it is known from (see \emph{Links} in Section~\ref{sec:map}).
+\item \textbf{Messages, Traceroutes, Service requests}: the latest direct messages with the node and its broadcasts, the latest traceroutes to it, and the commands it has sent to the gateway.
+\end{itemize}
 
 \section{Inbox}\label{sec:inbox}
 \fig{inbox.jpg}{1.0}{The Inbox. The two newest messages are unread: bold, with a yellow background and a red dot.}
@@ -281,13 +293,17 @@ The Send form writes a new message.
 
 The map shows the last known position of every node that has sent one and was heard within the \textbf{window} (\ui{2h} \dots\ \ui{1m}).
 \begin{itemize}[leftmargin=1.2em]
-\item \textbf{Circles}: \textcolor{ackY}{green} when the node was heard in the last 15 minutes, \textcolor{accent}{blue} when earlier. Point at a circle to see the short name; click it for the details: name, ID, hardware, last seen, position time, RSSI/SNR, coordinates, hops and the distance from the gateway, with links to \ui{Chat} and \ui{Traceroute}. The details stay open while the map refreshes.
+\item \textbf{Circles}: \textcolor{ackY}{green} when the node was heard in the last 15 minutes, \textcolor{accent}{blue} when earlier. Point at a circle to see the short name; click it for the details: name, ID, hardware, last seen, position time, RSSI/SNR, coordinates, hops and the distance from the gateway, with links to \ui{Details} (the node page), \ui{Chat} and \ui{Traceroute}. The details stay open while the map refreshes.
 \item The \textbf{signal} (RSSI/SNR) in the list and in the details follows the same rules as in Active Nodes: the node's own values from when it was last heard directly, or grey values when it has only been heard via relays; the details then also show the current relayed values.
 \item \textbf{From Active Nodes}: the map button on a node's row opens the map zoomed to that node, with its details open and the node highlighted in the list.
 \item \textbf{The list on the left} has the same nodes with ID, hops, signal and distance from the gateway (the gateway's own radio needs a position for the distances). Click a node to zoom to it. \ui{Sort} orders the list by last seen, distance, name or hops, and the button next to it reverses the order; the choice is remembered.
 \item \textbf{Tracks}: tick \ui{track} for a node to draw where it has been; the \ui{Tracks} panel above the list chooses the time (see below).
 \item \ui{Refresh} redraws the map every 2, 5 or 10 seconds without reloading the page, so a moving node is followed.
 \end{itemize}
+
+\lead{Links: who hears whom.} Tick \ui{Links} under the list to draw a line between nodes that have heard each other within the map window. A line's colour is the best SNR between the two: \textcolor{ackY}{green} 0\,dB or better, \textcolor{ackS}{amber} between $-10$ and 0\,dB, \textcolor{red}{red} below $-10$\,dB. A solid line means both have heard each other, a dashed line only one of them; point at a line for the SNR in each direction, where it comes from and how long ago. The links come from three sources: packets the gateway hears directly (the node and the gateway), the hops of traceroutes, and \emph{neighbour reports} from nodes that have the neighbour-info module switched on.
+
+\fig{map_links.jpg}{1.0}{Links within the last day: the gateway's direct neighbours in green, a route over the Hill Top Router to the Forest Cabin in amber, and a one-way neighbour report (dashed).}
 
 \lead{Tracks.} The gateway keeps every position it hears for 30~days (the time can be changed on the Status page, Section~\ref{sec:status}). The \ui{Tracks} panel at the top left chooses which part of that history is drawn:
 \begin{itemize}[leftmargin=1.2em]
@@ -353,12 +369,21 @@ Command & Reply \\
 \cmd{cmd solar} & Solar and geomagnetic conditions from hamqsl.com: \cmd{SFI 143 SN 160 X B9.7 A 4 K 1 AU 4 BZE -4.0 SW 377.2 Pf 14 Ef 2360} --- solar flux, sunspots, X-ray class, A and K index, aurora, Bz, solar wind, proton and electron flux. \\
 \cmd{cmd wspr} & The present HF propagation measured by the OH2GAX WSPR beacon, see below. \\
 \cmd{cmd help} & The commands of the services that are on: \cmd{Services: wx ICAO, taf ICAO, cmd solar, cmd wspr, cmd trace. Send as a private message.} It always answers, also when the services are off. \\
+\cmd{cmd ping} & A signal report: how the gateway heard the request. \cmd{Pong from GAX0: heard you direct, SNR 6.5 dB, RSSI -95 dBm.} or \cmd{... heard you via 2 hops; last hop SNR -3.25 dB, RSSI -112 dBm (the relay).} A quick test from the field. \\
+\cmd{cmd fcast Vantaa} & A three-day forecast from the Finnish Meteorological Institute for a place by name; without a place (\cmd{cmd fcast}), for the asking node's own position. See below. \\
 \cmd{cmd trace} & A traceroute from the gateway back to the node that asked (Section~\ref{sec:trace}), sent when the answer arrives, with short names and the SNR of each hop: \cmd{Trace 1 hop: GAX0>HILL(6.5)>GAX4(2.5) | back: GAX4>HILL(3)>GAX0(5.5)}. If one is already running: \cmd{Trace busy, try again in 30 s.} \\
 \bottomrule
 \end{tabularx}
 \end{center}
 
 \lead{Flood protection.} The same command from the same node is answered at most once a minute, and one node gets at most six answers in ten minutes. Further requests get no reply, so no airtime is used, and the log shows them as \ui{limited}. This keeps a node that repeats a command, or a stuck script, from filling the channel.
+
+\subsection{\texttt{cmd fcast} --- weather forecast from FMI}
+\cmd{cmd fcast Vantaa} returns the Finnish Meteorological Institute's forecast for the place, one short part per day, for example:
+\begin{center}
+\cmd{Fcast Vantaa: Sat -4..-3°C light snow 0.5mm NE 5m/s | Sun -5..-4°C light snow 0.9mm NE 5m/s | Mon -9..-6°C cloudy NE 3m/s}
+\end{center}
+Each day gives the lowest and highest temperature, the day's weather (the most significant weather of the daytime hours, such as \emph{light snow}, \emph{rain}, \emph{thunder} or \emph{partly cloudy}), the total precipitation when there is any, and the strongest wind with its direction. The days are in Finnish time; after 18:00 the forecast starts from the next day. Any place name FMI knows works, also with a region (\cmd{cmd fcast Pori, Yyteri}); places in the Nordic countries and nearby are covered. Without a place, the forecast is for the asking node's position (or the gateway's, if the node has sent none). An unknown place gets \cmd{Fcast: place 'X' not found.} Forecasts are kept for 30~minutes, so asking again does not fetch them again. The data comes from FMI's open data service, free and without a key.
 
 \subsection{\texttt{cmd wspr} --- WSPR propagation on the mesh}
 The OH2GAX WSPR Logger (\url{https://wspr.oh2gax.org}) follows a 200\,mW WSPR beacon on 20\,m in a car and counts the receiving stations around the world that hear it. \cmd{cmd wspr} brings its present reading to the mesh in one message:
@@ -397,6 +422,8 @@ When nobody has heard the beacon for an hour the reply is \cmd{No propagation}, 
 \lead{Remove unknown nodes.} A node that has never sent its names (shown only by its ID) is usually far away: its traffic was relayed to you but its NodeInfo never was. The gateway removes such nodes automatically when they have not been heard for 24 hours (it checks every 30 minutes), both from its database and from the radio's own node list. \ui{Remove unknown nodes now} does it at once, whatever their age.
 
 \lead{Remove specific node} removes one chosen node from the database and from the radio's node list, for example an old test node. The gateway's own node is never offered. A node that is still on the air comes back the next time it is heard.
+
+\lead{System} shows the health of the computer, the gateway and the radio. \emph{Computer}: the Raspberry Pi model and system, the \textbf{CPU temperature} (amber from 70\,°C, red from 80\,°C), \textbf{power} --- whether the Pi reports under-voltage or throttling now or since it started, which usually means a weak power supply or cable ---, load, memory, free disk (red below 10\,\%) and how long it has been up. \emph{Gateway}: version, how long it has been running, its memory, the sizes of its databases and the Python and library versions. \emph{Radio}: firmware version, hardware, region, modem preset, role, hop limit and how many times it has restarted.
 
 \lead{Messages and logs} sets how long broadcasts, direct messages, and the service log with the traceroute history are kept. 0~days keeps everything, which is the default for messages; the log and traceroutes are kept for 365~days. Each box tells how many there are and the oldest. Messages still waiting to be sent are never removed.
 
@@ -525,10 +552,15 @@ know if a DM arrived & \ui{Outbox} or \ui{Chat}: \ackY{} delivered, \ackS{} sent
 get the weather over the mesh & DM \cmd{wx EFHK} or \cmd{taf EFHK} to the gateway node \\
 check HF conditions & DM \cmd{cmd solar} (space weather) or \cmd{cmd wspr} (20\,m WSPR propagation) \\
 know what the gateway can answer & DM \cmd{cmd help} \\
+check the Pi's temperature and power & \ui{Status} $\rightarrow$ \ui{System} \\
 test my path from the field & DM \cmd{cmd trace} to the gateway node \\
 turn a service off & \ui{Services} $\rightarrow$ the switch on its card; all at once: \ui{All services} \\
 remove an old node & \ui{Status} $\rightarrow$ \ui{Remove specific node} \\
 look at raw packets & \ui{Debug}; \ui{Pause} to read, \ui{Copy} to save \\
+see everything about one node & click its name in \ui{Active Nodes}, or \ui{Details} on the map \\
+see who hears whom & \ui{Map}: tick \ui{Links} \\
+test my signal from the field & DM \cmd{cmd ping} to the gateway node \\
+get a weather forecast & DM \cmd{cmd fcast Vantaa} (or just \cmd{cmd fcast} for your own position) \\
 see a node's battery and sensors & the graph button on its row in \ui{Active Nodes}, or \ui{Debug} $\rightarrow$ \ui{Telemetry} \\
 zoom into a graph & drag across it; double-click to zoom out \\
 keep telemetry longer or shorter & \ui{Status} $\rightarrow$ \ui{Keep telemetry for} \\

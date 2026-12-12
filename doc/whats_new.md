@@ -4,8 +4,13 @@ Short notes for users of the web page, newest first. Each version is one day of 
 (v.DDMMYYYY). The full technical history is in CHANGELOG.md. The newest heading gives the
 version shown in the navigation bar.
 
-## v.12122026 — Track history by day, telemetry graphs, smooth auto-refresh, GNU GPL v3
+## v.12122026 — Node pages, links on the map, cmd ping and cmd fcast, track history, telemetry graphs
 
+- **A page for every node** — click a node's name in Active Nodes (or *Details* on the map) for everything about it: details, a **signal history** (RSSI, SNR, hops and packets in 30-minute steps, measured by the gateway for every node), its telemetry graphs, its neighbours, and the latest messages, traceroutes and service requests.
+- **Who hears whom** — tick *Links* on the Map to draw lines between nodes that have heard each other, coloured by SNR (green, amber, red). They come from what the gateway hears directly, from traceroutes and from neighbour reports.
+- **`cmd ping`** — send it to the gateway and it tells how it heard you: *direct, SNR 6.5 dB, RSSI −95 dBm*, or via how many hops.
+- **`cmd fcast Vantaa`** — a three-day weather forecast from the Finnish Meteorological Institute: temperatures, weather, precipitation and wind per day. Plain `cmd fcast` gives the forecast for your own position.
+- **System health** — the Status page shows the Pi's CPU temperature, power problems (under-voltage), memory and disk, the gateway's versions and the radio's firmware, region and preset.
 - **Safer page** — forms sent from other web sites are now refused, so a page you happen to visit cannot send messages or change settings through the gateway; and a crafted link can no longer run its own script on the Map page.
 - **233 bytes per message** — the counter now shows the real limit of one packet (233 bytes, ä and ö count as two) and the send button waits until the text fits. Before, messages of 234–240 bytes failed.
 - **Steadier radio link** — the gateway reconnects by itself when the radio stays lost for a minute or nothing is heard for an hour, the Status badge shows the real state, and *Last packet* tells when the radio was last heard. A rare needless reconnect while the node list was being read is fixed.
@@ -22,7 +27,7 @@ version shown in the navigation bar.
 - **Auto-refresh without flicker** — Active Nodes, Outbox, Chat and Broadcast no longer reload the whole page. The gateway is asked in the background and only the list is updated, and only when something has changed, so the page does not blink and keeps its sort order and scroll position. While a menu (such as the traceroute ▾) is open or you are reading a tooltip, the update waits a moment. In Chat and Broadcast you can keep typing while new messages come in, and the list stays at the newest message if you were there.
 
 - **New license** — Meshtastic Gateway is now licensed under the **GNU General Public License v3** (before: MIT), the same license as the Meshtastic Python library it is built on. You may still use, study, change and share it, also commercially; a work based on it must also be shared under the GPLv3 with its source code. *About* shows the copyright and the license, and the README tells how to credit the project.
-- **User guide 1.14** — the fixes above, map tracks by day and time, position history, the theme button, and the telemetry graphs.
+- **User guide 1.15** — node pages, links on the map, `cmd ping` and `cmd fcast`, system health, the fixes above, map tracks by day and time, position history, the theme button and the telemetry graphs.
 
 ## v.16112026 — Traceroute: see the path to any node, on the page and on the map
 

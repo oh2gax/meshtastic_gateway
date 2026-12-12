@@ -309,3 +309,18 @@ th.sortable.sort-asc, th.sortable.sort-desc { color: var(--mg-accent) !important
 .trk-line:hover .text-truncate { text-decoration: underline; }
 .trk-swatch { flex: 0 0 auto; width: 18px; height: 4px; border-radius: 2px; }
 .nodeitem .trk-pts { font-size: .7rem; text-align: right; margin-top: .1rem; color: var(--mg-muted); }
+
+/* ---------- Status: system card ---------- */
+.sys-head { font-weight: 600; font-size: .86rem; margin-bottom: .4rem; display: flex; align-items: center; gap: .4rem; }
+.sys-head .bi { color: var(--mg-accent); }
+.sys-dl dt { font-weight: 500; color: var(--mg-muted); }
+.sys-dl dd { margin-bottom: .25rem; }
+
+/* ---------- Node page ---------- */
+.tm-badge.tm-signal { color: #0369a1; border-color: rgba(3,105,161,.3); background: rgba(3,105,161,.07); }
+[data-bs-theme="dark"] .tm-badge.tm-signal { color: #7dd3fc; }
+.node-msgs li { padding: .2rem 0; border-bottom: 1px dashed var(--mg-border); }
+.node-msgs li:last-child { border-bottom: 0; }
+a.node-link { color: inherit; text-decoration: none; }
+a.node-link:hover { text-decoration: underline; color: var(--mg-accent); }
+.lk { display: inline-block; width: 14px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: .3rem; }

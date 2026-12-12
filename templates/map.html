@@ -97,6 +97,16 @@
         <span class="dot dot-recent"></span>heard ≤ 15 min
         <span class="dot dot-old ms-2"></span>older
       </div>
+      <div class="form-check mt-2 mb-0">
+        <input class="form-check-input" type="checkbox" id="showLinks">
+        <label class="form-check-label" for="showLinks" title="Lines between nodes that have heard each other within the map window: from direct reception by the gateway, traceroutes and neighbour reports">Links: who hears whom</label>
+      </div>
+      <div id="linkLegend" class="text-body-secondary d-none">
+        <span class="lk" style="background:#16a34a"></span>SNR ≥ 0
+        <span class="lk ms-2" style="background:#d97706"></span>−10…0
+        <span class="lk ms-2" style="background:#dc2626"></span>&lt; −10 dB
+        <span id="linkCount" class="ms-1"></span>
+      </div>
     </div></div>
   </div>
 
@@ -150,6 +160,10 @@
     { attributes: true, attributeFilter: ['data-bs-theme'] }
   );
 
+  // Links sit below the node circles.
+  map.createPane("linksPane");
+  map.getPane("linksPane").style.zIndex = 390;
+  const linkLayer = L.layerGroup().addTo(map);
   const markerLayer = L.layerGroup().addTo(map);
   const trackLayer = L.layerGroup().addTo(map);
 
@@ -190,7 +204,8 @@
         <div><b>Lat/Lon:</b> ${Number(n.lat).toFixed(5)}, ${Number(n.lon).toFixed(5)}</div>
         <div><b>Hops:</b> ${hopsStr}</div>
         ${n.distance_km != null ? `<div><b>Distance:</b> ${Number(n.distance_km).toFixed(1)} km</div>` : ""}
-        <div style="margin-top:6px"><a href="/chat/${encodeURIComponent(n.node_id)}">Chat</a> &middot;
+        <div style="margin-top:6px"><a href="/node/${encodeURIComponent(n.node_id)}">Details</a> &middot;
+          <a href="/chat/${encodeURIComponent(n.node_id)}">Chat</a> &middot;
           <a href="/traceroute?target=${encodeURIComponent(n.node_id)}">Traceroute</a></div>
       </div>
     `;
@@ -359,6 +374,7 @@
 
     if (openId && markers.has(openId) && markerLayer.hasLayer(markers.get(openId))) markers.get(openId).openPopup();
     focusNode(data.nodes);
+    refreshLinks(false);
     await refreshTracks();
   }
 
@@ -620,6 +636,49 @@
       <div class="mt-1"><a href="/traceroute?id=${TRACE_ID}">Details</a></div>`;
     el.style.display = "";
   }
+
+  // ---- Links: who hears whom (within the map window) ----
+  const LINKS_KEY = "mg-map-links";
+  let linksOn = false, linksAt = 0;
+  try { linksOn = localStorage.getItem(LINKS_KEY) === "1"; } catch (e) {}
+  function snrColor(v) { return v == null ? "#6b7280" : v >= 0 ? "#16a34a" : v >= -10 ? "#d97706" : "#dc2626"; }
+  function ago(ts) {
+    const s = Math.max(0, Math.floor(Date.now() / 1000 - ts));
+    return s < 90 ? "just now" : s < 5400 ? Math.round(s / 60) + " min ago" : s < 129600 ? Math.round(s / 3600) + " h ago" : Math.round(s / 86400) + " d ago";
+  }
+  const SRC = {direct: "heard by the gateway", trace: "traceroute", neighbor: "neighbour report"};
+  function dirText(from, to, d) {
+    if (!d) return "";
+    return `<div>${esc(from)} → ${esc(to)}: <b>${d.snr == null ? "?" : d.snr + " dB"}</b> <span style="color:#888">${SRC[d.source] || esc(d.source)}, ${ago(d.ts)}</span></div>`;
+  }
+  async function refreshLinks(force) {
+    document.getElementById("linkLegend").classList.toggle("d-none", !linksOn);
+    if (!linksOn) { linkLayer.clearLayers(); return; }
+    if (!force && Date.now() - linksAt < 30000) return;
+    linksAt = Date.now();
+    let data;
+    try { data = await (await fetch("/map/links?window=" + encodeURIComponent(MAP_WINDOW), {cache: "no-store"})).json(); }
+    catch (e) { return; }
+    linkLayer.clearLayers();
+    for (const l of data.links || []) {
+      const snrs = [l.ab, l.ba].filter(Boolean).map(d => d.snr).filter(v => v != null);
+      const best = snrs.length ? Math.max(...snrs) : null;
+      const both = l.ab && l.ba;
+      L.polyline([l.a_pos, l.b_pos], {pane: "linksPane", color: snrColor(best), weight: both ? 3 : 2,
+                                       opacity: 0.8, dashArray: both ? null : "6 6"})
+        .bindTooltip(`<div><b>${esc(l.a_short)} ↔ ${esc(l.b_short)}</b></div>` +
+                     dirText(l.a_short, l.b_short, l.ab) + dirText(l.b_short, l.a_short, l.ba), {sticky: true})
+        .addTo(linkLayer);
+    }
+    document.getElementById("linkCount").textContent = `· ${(data.links || []).length} link${(data.links || []).length === 1 ? "" : "s"}`;
+  }
+  const linksBox = document.getElementById("showLinks");
+  linksBox.checked = linksOn;
+  linksBox.addEventListener("change", () => {
+    linksOn = linksBox.checked;
+    try { localStorage.setItem(LINKS_KEY, linksOn ? "1" : "0"); } catch (e) {}
+    refreshLinks(true);
+  });
 
   // Redraw the list, popups and tracks when UTC / local time is switched.
   window.addEventListener("mg-tz-change", () => { showTrkControls(); trackCache.key = ""; refreshMarkersAndList(); });

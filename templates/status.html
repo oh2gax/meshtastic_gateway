@@ -92,6 +92,64 @@
   </div>
 </div>
 
+<div class="row g-3 mb-3" id="system">
+  <div class="col-12">
+    <div class="card"><div class="card-body">
+      <div class="card-title-sm">System</div>
+      <div class="row g-4">
+        <div class="col-lg-4">
+          <div class="sys-head"><i class="bi bi-cpu"></i> Computer</div>
+          <dl class="row small mb-0 sys-dl">
+            <dt class="col-5">Model</dt><dd class="col-7">{{ sysinfo.model or '—' }}</dd>
+            <dt class="col-5">System</dt><dd class="col-7">{{ sysinfo.os or '—' }}</dd>
+            <dt class="col-5">CPU temperature</dt>
+            <dd class="col-7 mono">{% if sysinfo.cpu_temp is not none %}<span class="{% if sysinfo.cpu_temp >= 80 %}text-danger fw-semibold{% elif sysinfo.cpu_temp >= 70 %}text-warning fw-semibold{% endif %}">{{ '%.1f'|format(sysinfo.cpu_temp) }} °C</span>{% else %}<span class="dim">—</span>{% endif %}</dd>
+            <dt class="col-5">Power</dt>
+            <dd class="col-7">{% if not sysinfo.throttle_known %}<span class="dim">— (no vcgencmd)</span>
+              {% elif sysinfo.throttle_now %}<span class="text-danger fw-semibold"><i class="bi bi-exclamation-triangle"></i> {{ sysinfo.throttle_now|join(', ') }}</span>
+              {% elif sysinfo.throttle_past %}<span class="text-warning" title="Since the last boot. Often a weak power supply or cable.">{{ sysinfo.throttle_past|join(', ') }} (since boot)</span>
+              {% else %}<span class="text-success"><i class="bi bi-check-circle"></i> OK, no under-voltage or throttling</span>{% endif %}</dd>
+            <dt class="col-5">Load</dt>
+            <dd class="col-7 mono">{% if sysinfo.load %}{{ sysinfo.load|join(' · ') }} <span class="dim">({{ sysinfo.cpus }} CPU{{ 's' if sysinfo.cpus != 1 }})</span>{% else %}—{% endif %}</dd>
+            <dt class="col-5">Memory</dt>
+            <dd class="col-7 mono">{% if sysinfo.mem_total %}{{ fmt_bytes(sysinfo.mem_total - sysinfo.mem_avail) }} used of {{ fmt_bytes(sysinfo.mem_total) }}{% else %}—{% endif %}</dd>
+            <dt class="col-5">Disk free</dt>
+            <dd class="col-7 mono">{% if sysinfo.disk_total %}<span class="{% if sysinfo.disk_free < sysinfo.disk_total * 0.1 %}text-danger fw-semibold{% endif %}">{{ fmt_bytes(sysinfo.disk_free) }}</span> of {{ fmt_bytes(sysinfo.disk_total) }}{% else %}—{% endif %}</dd>
+            <dt class="col-5">Up</dt><dd class="col-7 mb-0">{{ fmt_duration(sysinfo.uptime_sec) }}</dd>
+          </dl>
+        </div>
+        <div class="col-lg-4">
+          <div class="sys-head"><i class="bi bi-broadcast-pin"></i> Gateway</div>
+          <dl class="row small mb-0 sys-dl">
+            <dt class="col-5">Version</dt><dd class="col-7 mono">{{ app_version or '—' }}</dd>
+            <dt class="col-5">Running for</dt><dd class="col-7">{{ fmt_duration(now_ts - sysinfo.gw_start_ts) if sysinfo.gw_start_ts else '—' }}</dd>
+            <dt class="col-5">Memory</dt><dd class="col-7 mono">{{ fmt_bytes(sysinfo.gw_rss) }}</dd>
+            <dt class="col-5">Databases</dt><dd class="col-7 mono">{{ fmt_bytes(sysinfo.db_sizes.main if sysinfo.db_sizes else none) }} <span class="dim">+ telemetry</span> {{ fmt_bytes(sysinfo.db_sizes.telemetry if sysinfo.db_sizes else none) }}</dd>
+            <dt class="col-5">Python</dt><dd class="col-7 mono">{{ sysinfo.python or '—' }}</dd>
+            <dt class="col-5">Libraries</dt><dd class="col-7 mono mb-0">meshtastic {{ sysinfo.versions.meshtastic if sysinfo.versions else '' or '—' }} · flask {{ sysinfo.versions.flask if sysinfo.versions else '' or '—' }}</dd>
+          </dl>
+        </div>
+        <div class="col-lg-4">
+          <div class="sys-head"><i class="bi bi-router"></i> Radio</div>
+          {% if radio %}
+          <dl class="row small mb-0 sys-dl">
+            <dt class="col-5">Firmware</dt><dd class="col-7 mono">{{ radio.firmware or '—' }}</dd>
+            <dt class="col-5">Hardware</dt><dd class="col-7 mono">{{ radio.hw_model or '—' }}</dd>
+            <dt class="col-5">Region</dt><dd class="col-7 mono">{{ radio.region or '—' }}</dd>
+            <dt class="col-5">Preset</dt><dd class="col-7 mono">{{ radio.preset or '—' }}</dd>
+            <dt class="col-5">Role</dt><dd class="col-7 mono">{{ radio.role or '—' }}</dd>
+            <dt class="col-5">Hop limit</dt><dd class="col-7 mono">{{ radio.hop_limit if radio.hop_limit is not none else '—' }}</dd>
+            <dt class="col-5">Reboots</dt><dd class="col-7 mono mb-0">{{ radio.reboot_count if radio.reboot_count is not none else '—' }}</dd>
+          </dl>
+          {% else %}
+          <div class="small text-body-secondary">Not available{% if not connected %} while the radio is disconnected{% endif %}.</div>
+          {% endif %}
+        </div>
+      </div>
+    </div></div>
+  </div>
+</div>
+
 <div class="row g-3 mb-3" id="messages">
   <div class="col-12">
     <div class="card"><div class="card-body">

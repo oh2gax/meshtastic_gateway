@@ -8,6 +8,30 @@ User-facing notes are in `doc/whats_new.md` (shown in the What's new window).
 
 ## [2026-12-12]
 
+### Added (afternoon)
+- **Node page** `/node/<id>` (`templates/node.html`): details, actions, signal + telemetry graphs (telemetry.js
+  "single node" mode, `data-single="1"`, signal groups first), neighbours (`links_list`), recent DMs and
+  broadcasts, traceroutes, service requests. Linked from Active Nodes names, map popups (*Details*) and Chat.
+- **Signal history**: `signal_note()` collects per node and 30-minute bucket the mean RSSI/SNR of directly heard
+  packets, the fewest hops and the packet count; `signal_flush_old()` (gateway loop, once a minute) stores them
+  in telemetry.db as metrics 200-203 (section `_signal` / "Signal"). `telemetry_node_nums()` and the Telemetry tab
+  list ignore signal-only nodes.
+- **Links** table `links(a, b, source, snr, ts)` ("b heard a"): `direct` (gateway hears a node at 0 hops, at most
+  once a minute per node), `trace` (consecutive known hops of finished traceroutes; one-time backfill
+  `links_backfill_v1`), `neighbor` (`NEIGHBORINFO_APP`). `/map/links?window=` merges both directions per pair;
+  Map checkbox *Links: who hears whom* (`mg-map-links`), own pane under the markers, SNR colours, solid = both
+  ways, dashed = one way, tooltips with SNR, source and age.
+- **`cmd ping`** (`ping_reply()`): direct with SNR/RSSI, or via N hops with the last hop's values.
+- **`cmd fcast [place]`**: FMI open data, stored query `fmi::forecast::edited::weather::scandinavia::point::simple`
+  (`place=` or `latlon=` of the asking node / the gateway), hourly Temperature, WindSpeedMS, WindDirection,
+  Precipitation1h, WeatherSymbol3; `summarize_fmi()` makes three days in Europe/Helsinki time (from tomorrow
+  after 18:00): min..max temperature, the most significant daytime weather (precipitation lasting ≥ 2 h beats
+  cloud cover), precipitation sum, strongest wind with compass direction; 30-minute cache per place; `fit_text()`.
+  Place names keep their spelling (`match_service_command`).
+- **System card** on Status: `system_info()` (Pi model, OS, CPU temperature, `vcgencmd get_throttled` flags,
+  load, memory, disk, uptime, gateway RSS and running time, DB sizes, Python/meshtastic/Flask versions) and
+  `radio_info()` (firmware, hw model, region, preset, role, hop limit, reboot count via `MessageToDict`).
+
 ### Security
 - **CSRF:** `before_request` hook `_same_origin_posts_only()` refuses POSTs whose `Origin` (or, without it,
   `Referer`) host is not the request's `Host` / `X-Forwarded-Host` / `ALLOWED_ORIGINS` (new `local_config`
@@ -99,7 +123,7 @@ User-facing notes are in `doc/whats_new.md` (shown in the What's new window).
   (how to credit the project when building on it, and the GPLv3 obligations in short); new `CITATION.cff`
   (GitHub "Cite this repository").
 - About window: a *License* row with the copyright and GNU GPL v3 (was "MIT License").
-- User guide 1.14: 233-byte limit, connection watchdog and *Last packet*, flood protection, *Messages and logs*, security note; map tracks by day / time, position history, theme button; new *Telemetry graphs* section; auto-refresh and license note updated.
+- User guide 1.15: node page, links, cmd ping, cmd fcast, System card; 233-byte limit, connection watchdog and *Last packet*, flood protection, *Messages and logs*, security note; map tracks by day / time, position history, theme button; new *Telemetry graphs* section; auto-refresh and license note updated.
 
 ---
 

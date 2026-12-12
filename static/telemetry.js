@@ -11,10 +11,12 @@
   "use strict";
   var pane = document.getElementById("tmPane");
   if (!pane || typeof uPlot === "undefined") return;
+  // On a node page the graphs of that one node are shown, without the node list.
+  var single = pane.getAttribute("data-single") === "1";
 
   var RANGES = { "24h": "24 hours", "7d": "7 days", "30d": "30 days", "1y": "1 year" };
   var SECTIONS = { device: "Device", environment: "Environment", power: "Power", air: "Air quality",
-                   local: "Radio stats", health: "Health", host: "Host" };
+                   local: "Radio stats", health: "Health", host: "Host", signal: "Signal" };
   var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   var NODE_KEY = "mg-telem-node", RANGE_KEY = "mg-telem-range";
 
@@ -24,6 +26,7 @@
   };
   try { state.range = localStorage.getItem(RANGE_KEY) || "7d"; } catch (e) {}
   if (!RANGES[state.range]) state.range = "7d";
+  if (single) state.node = pane.getAttribute("data-node");
 
   // ---------- helpers ----------
   function esc(s) {
@@ -93,6 +96,7 @@
   }
   function renderNodes() {
     var tb = document.querySelector("#tmNodes tbody");
+    if (!tb) return;
     var myId = pane.getAttribute("data-my-id") || "";
     if (!state.nodes.length) {
       tb.innerHTML = '<tr><td colspan="5" class="empty-state"><i class="bi bi-graph-up"></i>' +
@@ -117,6 +121,7 @@
     }).join("");
   }
   function loadNodes() {
+    if (single) return Promise.resolve();
     return fetch("/telemetry/nodes.json", { cache: "no-store" })
       .then(function (r) { return r.json(); })
       .then(function (j) {
@@ -133,7 +138,8 @@
       })
       .catch(function () {});
   }
-  document.querySelector("#tmNodes tbody").addEventListener("click", function (ev) {
+  var nodesBody = document.querySelector("#tmNodes tbody");
+  if (nodesBody) nodesBody.addEventListener("click", function (ev) {
     var tr = ev.target.closest("tr[data-id]");
     if (!tr || tr.getAttribute("data-id") === state.node) return;
     selectNode(tr.getAttribute("data-id"));
@@ -228,8 +234,12 @@
     if (!d) return;
     main.classList.remove("d-none");
     var node = state.nodes.filter(function (n) { return n.id === d.node; })[0];
-    document.getElementById("tmTitle").innerHTML = esc(d.name || d.node) +
+    var titleEl = document.getElementById("tmTitle");
+    if (titleEl) titleEl.innerHTML = '<a href="/node/' + encodeURIComponent(d.node) + '">' + esc(d.name || d.node) + '</a>' +
       ' <span class="node-id">' + esc(d.node) + "</span>";
+    if (single) {    // the signal history first on a node page
+      d.groups.sort(function (a, b) { return (a.section === "signal" ? 0 : 1) - (b.section === "signal" ? 0 : 1); });
+    }
     document.querySelectorAll("#tmRange [data-range]").forEach(function (b) {
       b.classList.toggle("active", !state.zoom && b.getAttribute("data-range") === state.range);
     });
@@ -237,7 +247,8 @@
     document.getElementById("tmInfo").textContent = infoText(d);
     if (!d.groups.length) {
       box.innerHTML = '<div class="col-12"><div class="card card-body empty-state"><i class="bi bi-graph-up"></i>' +
-        "No values from " + esc(node ? node.name : d.node) + " in this period.</div></div>";
+        (single ? "No signal history or telemetry in this period yet. The gateway stores the signal of every node it hears, in 30-minute steps."
+                : "No values from " + esc(node ? node.name : d.node) + " in this period.") + "</div></div>";
       return;
     }
     var colors = palette();
@@ -374,7 +385,7 @@
 
   // ---------- start / refresh ----------
   function tick() {
-    if (!pane.classList.contains("active") || document.hidden) return;
+    if ((!single && !pane.classList.contains("active")) || document.hidden) return;
     loadNodes().then(function () { if (!state.zoom) loadData(false); });
   }
   function start() {
@@ -383,6 +394,6 @@
     loadNodes().then(function () { return loadData(true); });
     state.timer = setInterval(tick, 60000);
   }
-  if (pane.classList.contains("active")) start();
+  if (single || pane.classList.contains("active")) start();
   window.addEventListener("mg-tab-shown", function (ev) { if (ev.detail === "telemetry") start(); });
 })();

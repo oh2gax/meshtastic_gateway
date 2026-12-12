@@ -46,7 +46,7 @@ import urllib.error
 import re
 from collections import deque
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Optional, List, Tuple
 
 from flask import (Flask, request, redirect, url_for, render_template, jsonify, abort, send_from_directory,
@@ -380,6 +380,8 @@ SERVICE_COMMANDS = (
     (re.compile(r"^\s*cmd\s+solar\s*$", re.IGNORECASE), "solar"),         # "cmd solar"
     (re.compile(r"^\s*cmd\s+wspr\s*$", re.IGNORECASE), "wspr"),           # "cmd wspr"
     (re.compile(r"^\s*cmd\s+trace\s*$", re.IGNORECASE), "trace"),         # "cmd trace"
+    (re.compile(r"^\s*cmd\s+ping\s*$", re.IGNORECASE), "ping"),           # "cmd ping"
+    (re.compile(r"^\s*cmd\s+fcast(?:\s+(.{1,40}?))?\s*$", re.IGNORECASE), "fcast"),  # "cmd fcast Vantaa"
     (re.compile(r"^\s*cmd\s+help\s*$", re.IGNORECASE), "help"),           # "cmd help"
 )
 SERVICE_COMMAND_PATTERNS = tuple(p for p, _ in SERVICE_COMMANDS)
@@ -393,7 +395,9 @@ def match_service_command(text: Optional[str]) -> Optional[Tuple[str, str]]:
     for pat, service in SERVICE_COMMANDS:
         m = pat.match(s)
         if m:
-            query = (m.group(1).upper() if m.groups() else service)
+            if service == "fcast":            # a place name keeps its spelling
+                return service, (m.group(1) or "").strip()
+            query = ((m.group(1) or "").upper() if m.groups() else service)
             return service, query
     return None
 
@@ -713,7 +717,208 @@ def _reply_solar(_query: str) -> str:
     return compact_solar(d) if d else "Solar data unavailable"
 
 
+# -------------------------
+# FMI forecast ("cmd fcast PLACE" / "cmd fcast")
+# -------------------------
+# Finnish Meteorological Institute open data (free, no key): the edited point
+# forecast for a place name, or for coordinates. Summarised to three days in
+# Finnish time, one short line each: temperature range, weather, precipitation
+# and the strongest wind. Answers are cached for 30 minutes per place.
+FMI_WFS_URL = "https://opendata.fmi.fi/wfs"
+FMI_FORECAST_QUERY = "fmi::forecast::edited::weather::scandinavia::point::simple"
+FMI_PARAMS = ("Temperature", "WindSpeedMS", "WindDirection", "Precipitation1h", "WeatherSymbol3")
+FMI_CACHE_SEC = 1800
+FMI_DAYS = 3
+_FMI_CACHE: Dict[str, Tuple[float, str]] = {}
+_FMI_CACHE_LOCK = threading.Lock()
+
+# FMI WeatherSymbol3 -> a short word. Higher "weight" wins as the day's weather.
+_FMI_SYMBOLS = {
+    1: ("clear", 1), 2: ("partly cloudy", 2), 3: ("cloudy", 3),
+    21: ("light showers", 5), 22: ("showers", 6), 23: ("heavy showers", 7),
+    31: ("light rain", 5), 32: ("rain", 6), 33: ("heavy rain", 7),
+    41: ("light snow showers", 5), 42: ("snow showers", 6), 43: ("heavy snow showers", 7),
+    51: ("light snow", 5), 52: ("snow", 6), 53: ("heavy snow", 7),
+    61: ("thunder", 8), 62: ("heavy thunder", 9), 63: ("thunder", 8), 64: ("heavy thunder", 9),
+    71: ("light sleet showers", 5), 72: ("sleet showers", 6), 73: ("heavy sleet showers", 7),
+    81: ("light sleet", 5), 82: ("sleet", 6), 83: ("heavy sleet", 7),
+    91: ("fog", 4), 92: ("fog", 4),
+}
+_COMPASS = ("N", "NE", "E", "SE", "S", "SW", "W", "NW")
+
+try:
+    from zoneinfo import ZoneInfo
+    _FI_TZ = ZoneInfo("Europe/Helsinki")
+except Exception:          # very old Python: the Pi's own time zone
+    _FI_TZ = None
+
+
+def _fi_local(ts: int) -> datetime:
+    return datetime.fromtimestamp(ts, _FI_TZ) if _FI_TZ else datetime.fromtimestamp(ts).astimezone()
+
+
+def fetch_fmi_forecast(place: Optional[str] = None, latlon: Optional[Tuple[float, float]] = None,
+                       hours: int = 96, timeout_sec: int = 15) -> Tuple[Optional[Dict[int, Dict[str, float]]], str]:
+    """Hourly forecast {epoch: {param: value}} and "" -- or (None, reason)."""
+    now = utc_ts()
+    q = {
+        "service": "WFS", "version": "2.0.0", "request": "getFeature",
+        "storedquery_id": FMI_FORECAST_QUERY, "parameters": ",".join(FMI_PARAMS), "timestep": "60",
+        "starttime": datetime.fromtimestamp(now - now % 3600, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "endtime": datetime.fromtimestamp(now + hours * 3600, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    }
+    if latlon:
+        q["latlon"] = f"{latlon[0]:.4f},{latlon[1]:.4f}"
+    else:
+        q["place"] = place or ""
+    url = FMI_WFS_URL + "?" + urllib.parse.urlencode(q)
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "MeshtasticGateway/1.0"})
+        with urllib.request.urlopen(req, timeout=timeout_sec) as resp:
+            data = resp.read()
+    except urllib.error.HTTPError as e:
+        body = ""
+        try:
+            body = e.read().decode("utf-8", errors="replace")
+        except Exception:
+            pass
+        if "No locations found" in body or "not found" in body.lower():
+            return None, "notfound"
+        return None, f"FMI error {e.code}"
+    except Exception as e:
+        return None, f"FMI not reachable ({e.__class__.__name__})"
+    return parse_fmi_simple(data), ""
+
+
+def parse_fmi_simple(xml_bytes: bytes) -> Dict[int, Dict[str, float]]:
+    import xml.etree.ElementTree as ET
+    ns = {"BsWfs": "http://xml.fmi.fi/schema/wfs/2.0"}
+    out: Dict[int, Dict[str, float]] = {}
+    root = ET.fromstring(xml_bytes)
+    for el in root.iter("{http://xml.fmi.fi/schema/wfs/2.0}BsWfsElement"):
+        t = el.findtext("BsWfs:Time", default="", namespaces=ns)
+        name = el.findtext("BsWfs:ParameterName", default="", namespaces=ns)
+        val = el.findtext("BsWfs:ParameterValue", default="", namespaces=ns)
+        try:
+            ts = int(datetime.strptime(t, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp())
+            v = float(val)
+        except (ValueError, TypeError):
+            continue
+        if v != v:            # NaN: no value
+            continue
+        out.setdefault(ts, {})[name] = v
+    return out
+
+
+def summarize_fmi(hourly: Dict[int, Dict[str, float]], now: Optional[int] = None,
+                  days: int = FMI_DAYS) -> List[str]:
+    """One short line per day: 'Sat -3..-1°C snow 2mm NW 6m/s'. Days in Finnish time;
+    after 18:00 the forecast starts from tomorrow."""
+    now = utc_ts() if now is None else now
+    loc_now = _fi_local(now)
+    first = loc_now.date() if loc_now.hour < 18 else (loc_now + timedelta(days=1)).date()
+    by_day: Dict[Any, List[Tuple[int, Dict[str, float]]]] = {}
+    for ts in sorted(hourly):
+        d = _fi_local(ts).date()
+        by_day.setdefault(d, []).append((ts, hourly[ts]))
+    lines = []
+    for i in range(days):
+        d = first + timedelta(days=i)
+        rows = by_day.get(d, [])
+        if not rows:
+            continue
+        temps = [r["Temperature"] for _, r in rows if "Temperature" in r]
+        rain = sum(r.get("Precipitation1h", 0) or 0 for _, r in rows)
+        wind = [(r["WindSpeedMS"], r.get("WindDirection")) for _, r in rows if "WindSpeedMS" in r]
+        # Weather: the most significant symbol in daytime (07-21), else any time.
+        day_syms = [int(r["WeatherSymbol3"]) for ts, r in rows
+                    if "WeatherSymbol3" in r and 7 <= _fi_local(ts).hour <= 21] or \
+                   [int(r["WeatherSymbol3"]) for _, r in rows if "WeatherSymbol3" in r]
+        weather = ""
+        if day_syms:
+            counts: Dict[int, int] = {}
+            for sy in day_syms:
+                counts[sy] = counts.get(sy, 0) + 1
+            # precipitation that lasts at least 2 hours beats cloud cover; otherwise the commonest sky
+            wet = [sy for sy, n in counts.items() if _FMI_SYMBOLS.get(sy, ("", 0))[1] >= 5 and n >= 2]
+            pick = max(wet, key=lambda sy: (_FMI_SYMBOLS[sy][1], counts[sy])) if wet else \
+                max(counts, key=lambda sy: (counts[sy], -sy))
+            weather = _FMI_SYMBOLS.get(pick, ("", 0))[0]
+        parts = [_fi_local(rows[0][0]).strftime("%a")]
+        if temps:
+            lo, hi = round(min(temps)), round(max(temps))
+            parts.append(f"{lo}..{hi}°C" if lo != hi else f"{lo}°C")
+        if weather:
+            parts.append(weather)
+        if rain >= 0.1:
+            parts.append(f"{rain:.1f}mm" if rain < 10 else f"{rain:.0f}mm")
+        if wind:
+            sp, dr = max(wind, key=lambda w: w[0])
+            parts.append((f"{_COMPASS[int(((dr % 360) + 22.5) // 45) % 8]} " if dr is not None else "") +
+                         f"{round(sp)}m/s")
+        lines.append(" ".join(parts))
+    return lines
+
+
+def _reply_fcast(query: str) -> str:
+    """query: a place name, or '@lat,lon' for a node's own position."""
+    q = (query or "").strip()
+    latlon = None
+    label = q
+    if q.startswith("@"):
+        try:
+            a, b = q[1:].split("#")[0].split(",")
+            latlon = (float(a), float(b))
+            label = "the gateway" if q.endswith("#gw") else "your position"
+        except ValueError:
+            latlon = None
+    if not latlon and not q:
+        return "Fcast: send cmd fcast PLACE, e.g. cmd fcast Vantaa (or share your position)."
+    key = q.lower()
+    with _FMI_CACHE_LOCK:
+        hit = _FMI_CACHE.get(key)
+        if hit and time.time() - hit[0] < FMI_CACHE_SEC:
+            return hit[1]
+    hourly, err = fetch_fmi_forecast(place=None if latlon else q, latlon=latlon)
+    if err == "notfound":
+        return f"Fcast: place '{q}' not found. Try e.g. cmd fcast Vantaa"
+    if err or not hourly:
+        return f"Fcast: forecast unavailable ({err or 'no data'})."
+    lines = summarize_fmi(hourly)
+    if not lines:
+        return "Fcast: forecast unavailable (no data)."
+    name = label if latlon else " ".join(w[:1].upper() + w[1:] for w in label.split())
+    reply = fit_text(f"Fcast {name}: " + " | ".join(lines))
+    with _FMI_CACHE_LOCK:
+        _FMI_CACHE[key] = (time.time(), reply)
+    return reply
+
+
+def ping_reply(packet: Dict[str, Any], gw_short: str) -> str:
+    """Reply to "cmd ping": how the gateway heard the request."""
+    hs, hl = packet.get("hopStart"), packet.get("hopLimit")
+    snr, rssi = packet.get("rxSnr"), packet.get("rxRssi")
+    try:
+        hops = int(hs) - int(hl) if hs is not None and hl is not None else None
+    except (TypeError, ValueError):
+        hops = None
+    sig = []
+    if snr is not None:
+        sig.append(f"SNR {float(snr):g} dB")
+    if rssi is not None:
+        sig.append(f"RSSI {int(rssi)} dBm")
+    sig_s = ", ".join(sig) if sig else "no signal values"
+    who = f"Pong from {gw_short}" if gw_short else "Pong"
+    if hops == 0:
+        return f"{who}: heard you direct, {sig_s}."
+    if hops is not None:
+        return f"{who}: heard you via {hops} hop{'s' if hops != 1 else ''}; last hop {sig_s} (the relay)."
+    return f"{who}: heard you, hops unknown, {sig_s}."
+
+
+
 SERVICE_REPLY_BUILDERS = {
+    "fcast": _reply_fcast,
     "metar": _reply_metar,
     "taf": _reply_taf,
     "solar": _reply_solar,
@@ -768,6 +973,12 @@ SERVICES: List[Dict[str, str]] = [
     {"name": "trace", "label": "Traceroute", "icon": "bi-signpost-split", "command": "cmd trace", "example": "cmd trace",
      "description": "A traceroute from the gateway back to the asking node; the route both ways is sent when the answer arrives.",
      "source": "the mesh", "help": "cmd trace"},
+    {"name": "ping", "label": "Ping", "icon": "bi-reception-4", "command": "cmd ping", "example": "cmd ping",
+     "description": "A signal report: whether the gateway heard the node directly (with SNR and RSSI) or via how many hops.",
+     "source": "the gateway's radio", "help": "cmd ping"},
+    {"name": "fcast", "label": "Forecast", "icon": "bi-cloud-sun-fill", "command": "cmd fcast <place>", "example": "cmd fcast Vantaa",
+     "description": "A three-day weather forecast for a place in Finland or nearby (by name), or without a place for the asking node's own position.",
+     "source": "Finnish Meteorological Institute (FMI) open data", "help": "cmd fcast PLACE"},
 ]
 SERVICE_NAMES = [x["name"] for x in SERVICES]
 
@@ -989,6 +1200,15 @@ def init_db(conn: sqlite3.Connection) -> None:
                 cur.execute("INSERT OR REPLACE INTO settings(key, value) VALUES('positions_dedup_v1', '1')")
             except Exception as e:
                 print(f"[DB] position dedup: {e}")
+
+        # Links between nodes (who hears whom), see link_upsert()
+        cur.execute("""
+        CREATE TABLE IF NOT EXISTS links (
+            a TEXT NOT NULL, b TEXT NOT NULL, source TEXT NOT NULL,
+            snr REAL, ts INTEGER NOT NULL,
+            PRIMARY KEY (a, b, source)
+        )""")
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_links_ts ON links(ts)")
 
         # migrate channel_name onto messages/outbox for older DBs
         for tbl in ("messages", "outbox"):
@@ -1948,6 +2168,16 @@ def track_counts(conn: sqlite3.Connection, t0: int, t1: int) -> Dict[str, int]:
     return out
 
 
+def node_position(conn: sqlite3.Connection, node_id: Optional[str]) -> Optional[Tuple[float, float]]:
+    if not node_id:
+        return None
+    with DB_LOCK:
+        r = conn.execute("SELECT last_lat, last_lon FROM nodes WHERE node_id = ?", (node_id,)).fetchone()
+    if r and r[0] is not None and r[1] is not None:
+        return float(r[0]), float(r[1])
+    return None
+
+
 def positions_oldest_ts(conn: sqlite3.Connection) -> Optional[int]:
     with DB_LOCK:
         r = conn.execute("SELECT MIN(ts) FROM positions").fetchone()
@@ -2369,6 +2599,7 @@ TELEMETRY_SECTIONS = {
     "localStats": ("local", "Radio statistics"),
     "healthMetrics": ("health", "Health"),
     "hostMetrics": ("host", "Host"),
+    "_signal": ("signal", "Signal"),          # not from packets: the gateway's own measurements
 }
 _KIB, _MIB, _GIB = 1.0 / 1024, 1.0 / (1024 * 1024), 1.0 / (1024 ** 3)
 
@@ -2469,6 +2700,13 @@ _TM_DEF: Dict[str, List[Tuple[int, str, str, str, str, float]]] = {
         (155, "load1", "Load 1 min", "", "h_load", 0.01),
         (156, "load5", "Load 5 min", "", "h_load", 0.01),
         (157, "load15", "Load 15 min", "", "h_load", 0.01),
+    ],
+    # Measured by the gateway for every node (signal_note): 30-minute buckets.
+    "_signal": [
+        (200, "rssi", "RSSI, heard directly", "dBm", "sig_rssi", 1),
+        (201, "snr", "SNR, heard directly", "dB", "sig_snr", 1),
+        (202, "hops", "Hops (fewest)", "", "sig_hops", 1),
+        (203, "packets", "Packets heard", "/30 min", "sig_pkts", 1),
     ],
 }
 TELEMETRY_GROUP_TITLES = {
@@ -2638,8 +2876,9 @@ def telemetry_prune(conn: sqlite3.Connection, retention_days: int, now: Optional
 
 
 def telemetry_node_nums(conn: sqlite3.Connection) -> set:
+    """Nodes that sent telemetry (not only the gateway's signal measurements)."""
     with TELEM_LOCK:
-        return {r[0] for r in conn.execute("SELECT DISTINCT node_num FROM series")}
+        return {r[0] for r in conn.execute("SELECT DISTINCT node_num FROM series WHERE metric < 200")}
 
 
 def telemetry_storage_info(conn: sqlite3.Connection, path: Optional[str] = None) -> Dict[str, Any]:
@@ -2686,6 +2925,9 @@ def telemetry_nodes(conn: sqlite3.Connection, names: Dict[str, Tuple[Optional[st
     order = [s for s, _t in TELEMETRY_SECTIONS.values()]
     out = []
     for num, d in by.items():
+        d["sections"].discard("signal")       # the signal history is on the node page
+        if not d["sections"]:
+            continue
         nid = node_id_from_num(num)
         ln, sn = names.get(nid, (None, None))
         lat = d["latest"]
@@ -2842,6 +3084,329 @@ def start_retention_thread() -> threading.Thread:
     return th
 
 
+# -------------------------
+# Signal history (node page): per node and 30-minute bucket, the mean RSSI and
+# SNR of the packets heard directly, the fewest hops and the number of packets.
+# Stored in telemetry.db as metrics 200-203 (section "Signal"), so the same
+# graphs, ranges and retention apply.
+# -------------------------
+SIGNAL_BUCKET_SEC = 1800
+_SIG_ACC: Dict[int, Dict[str, Any]] = {}
+_SIG_LOCK = threading.Lock()
+
+
+def _sig_flush_one(num: int, acc: Dict[str, Any]) -> None:
+    items: List[Tuple[int, float]] = []
+    if acc["n_direct"]:
+        if acc["n_rssi"]:
+            items.append((200, acc["rssi_sum"] / acc["n_rssi"]))
+        if acc["n_snr"]:
+            items.append((201, acc["snr_sum"] / acc["n_snr"]))
+    if acc["hops_min"] is not None:
+        items.append((202, float(acc["hops_min"])))
+    items.append((203, float(acc["packets"])))
+    ts = min(acc["bucket"] + SIGNAL_BUCKET_SEC // 2, utc_ts())
+    telemetry_store(TELEM_CONN, num, ts, [(m, round(v, 2)) for m, v in items])
+
+
+def signal_note(num: Optional[int], ts: int, hops: Optional[int], rssi: Any, snr: Any) -> None:
+    """Count one packet from node `num` into its current 30-minute bucket."""
+    if num is None:
+        return
+    num = int(num) & 0xFFFFFFFF
+    bucket = int(ts) - int(ts) % SIGNAL_BUCKET_SEC
+    flush = None
+    with _SIG_LOCK:
+        acc = _SIG_ACC.get(num)
+        if acc is not None and acc["bucket"] != bucket:
+            flush, acc = acc, None
+        if acc is None:
+            acc = {"bucket": bucket, "packets": 0, "n_direct": 0, "rssi_sum": 0.0, "n_rssi": 0,
+                   "snr_sum": 0.0, "n_snr": 0, "hops_min": None}
+            _SIG_ACC[num] = acc
+        acc["packets"] += 1
+        if hops is not None:
+            acc["hops_min"] = hops if acc["hops_min"] is None else min(acc["hops_min"], hops)
+        if hops == 0:
+            acc["n_direct"] += 1
+            try:
+                if rssi is not None:
+                    acc["rssi_sum"] += float(rssi)
+                    acc["n_rssi"] += 1
+                if snr is not None:
+                    acc["snr_sum"] += float(snr)
+                    acc["n_snr"] += 1
+            except (TypeError, ValueError):
+                pass
+    if flush is not None:
+        _sig_flush_one(num, flush)
+
+
+def signal_flush_old(now: Optional[int] = None) -> int:
+    """Store the buckets that have ended (called about once a minute)."""
+    now = utc_ts() if now is None else now
+    cur_bucket = now - now % SIGNAL_BUCKET_SEC
+    done = []
+    with _SIG_LOCK:
+        for num, acc in list(_SIG_ACC.items()):
+            if acc["bucket"] < cur_bucket:
+                done.append((num, _SIG_ACC.pop(num)))
+    for num, acc in done:
+        try:
+            _sig_flush_one(num, acc)
+        except Exception as e:
+            print(f"[GW] signal flush error: {e}")
+    return len(done)
+
+
+# -------------------------
+# Links: who hears whom (map overlay, node page)
+# -------------------------
+# links(a, b, source): node b heard node a with this SNR at time ts.
+#   direct   -- the gateway heard a at 0 hops
+#   trace    -- consecutive hops of a traceroute
+#   neighbor -- NeighborInfo packets (nodes with the neighbor-info module on)
+LINK_DIRECT_MIN_INTERVAL = 60
+_LINK_LAST: Dict[str, float] = {}
+
+
+def link_upsert(conn: sqlite3.Connection, a: Optional[str], b: Optional[str], snr: Any, ts: int, source: str) -> None:
+    if not a or not b or a == b:
+        return
+    try:
+        snr_v = float(snr) if snr is not None else None
+    except (TypeError, ValueError):
+        snr_v = None
+    with DB_LOCK:
+        conn.execute("""
+        INSERT INTO links(a, b, source, snr, ts) VALUES (?, ?, ?, ?, ?)
+        ON CONFLICT(a, b, source) DO UPDATE SET snr = excluded.snr, ts = excluded.ts
+        WHERE excluded.ts >= links.ts
+        """, (a, b, source, snr_v, int(ts)))
+        conn.commit()
+
+
+def links_from_traceroute(conn: sqlite3.Connection, view: Dict[str, Any], ts: int) -> int:
+    """Each hop heard the previous one with the SNR given at that hop."""
+    n = 0
+    for path in (view.get("towards") or [], view.get("back") or []):
+        for prev, cur in zip(path, path[1:]):
+            pid, cid = prev.get("id"), cur.get("id")
+            if pid and cid and "!ffffffff" not in (pid.lower(), cid.lower()):   # skip unknown relays
+                link_upsert(conn, pid, cid, cur.get("snr"), ts, "trace")
+                n += 1
+    return n
+
+
+def links_from_neighborinfo(conn: sqlite3.Connection, packet: Dict[str, Any], ts: int) -> int:
+    dec = packet.get("decoded") or {}
+    ni = dec.get("neighborinfo") if isinstance(dec, dict) else None
+    if not isinstance(ni, dict):
+        return 0
+    owner = derive_node_id(packet.get("fromId"), ni.get("nodeId") or packet.get("from"))
+    n = 0
+    for nb in ni.get("neighbors") or []:
+        if not isinstance(nb, dict) or nb.get("nodeId") is None:
+            continue
+        link_upsert(conn, node_id_from_num(int(nb["nodeId"])), owner, nb.get("snr"), ts, "neighbor")
+        n += 1
+    return n
+
+
+def links_list(conn: sqlite3.Connection, since: int, node_id: Optional[str] = None) -> List[Dict[str, Any]]:
+    """Links seen since `since`, one entry per pair of nodes with both directions:
+    {a, b, ab: {snr, ts, source}|None, ba: ...} (the newest report per direction)."""
+    with DB_LOCK:
+        if node_id:
+            rows = conn.execute("SELECT a, b, source, snr, ts FROM links WHERE ts >= ? AND (a = ? OR b = ?)",
+                                (since, node_id, node_id)).fetchall()
+        else:
+            rows = conn.execute("SELECT a, b, source, snr, ts FROM links WHERE ts >= ?", (since,)).fetchall()
+    pairs: Dict[Tuple[str, str], Dict[str, Any]] = {}
+    for a, b, source, snr, ts in rows:
+        key = (a, b) if a < b else (b, a)
+        p = pairs.setdefault(key, {"a": key[0], "b": key[1], "ab": None, "ba": None})
+        d = "ab" if (a, b) == key else "ba"
+        if p[d] is None or ts > p[d]["ts"]:
+            p[d] = {"snr": snr, "ts": ts, "source": source}
+    return list(pairs.values())
+
+
+def links_backfill_traceroutes(conn: sqlite3.Connection, my_id: Optional[str]) -> int:
+    """Once: links from the traceroutes stored before links existed."""
+    with DB_LOCK:
+        conn.row_factory = sqlite3.Row
+        rows = conn.execute("SELECT * FROM traceroutes WHERE status = 'done'").fetchall()
+    n = 0
+    for r in rows:
+        try:
+            n += links_from_traceroute(conn, tr_view(conn, r, my_id), int(r["done_ts"] or r["created_ts"]))
+        except Exception:
+            pass
+    return n
+
+
+# -------------------------
+# System health (Status page): the Raspberry Pi, the gateway and the radio
+# -------------------------
+APP_START_TS = utc_ts()
+
+# vcgencmd get_throttled bits: (bit, text, now?)
+_THROTTLE_BITS = (
+    (0, "under-voltage now", True), (1, "CPU speed capped now", True),
+    (2, "throttled now", True), (3, "soft temperature limit now", True),
+    (16, "under-voltage has occurred", False), (17, "CPU speed capping has occurred", False),
+    (18, "throttling has occurred", False), (19, "soft temperature limit has occurred", False),
+)
+
+
+def _read(path: str) -> Optional[str]:
+    try:
+        with open(path, "rb") as f:
+            return f.read().decode("utf-8", errors="replace").replace("\x00", "").strip()
+    except OSError:
+        return None
+
+
+def _pkg_version(name: str) -> str:
+    try:
+        from importlib.metadata import version
+        return version(name)
+    except Exception:
+        return ""
+
+
+def system_info() -> Dict[str, Any]:
+    """Best-effort facts about the computer the gateway runs on (Linux / Pi)."""
+    import platform
+    import shutil
+    import subprocess
+    info: Dict[str, Any] = {"model": _read("/proc/device-tree/model") or platform.machine(),
+                            "os": "", "kernel": platform.release(), "python": platform.python_version()}
+    osr = _read("/etc/os-release") or ""
+    m = re.search(r'^PRETTY_NAME="?([^"\n]+)', osr, re.M)
+    info["os"] = m.group(1) if m else platform.system()
+    t = _read("/sys/class/thermal/thermal_zone0/temp")
+    try:
+        info["cpu_temp"] = round(int(t) / 1000.0, 1) if t else None
+    except ValueError:
+        info["cpu_temp"] = None
+    info["throttle_now"], info["throttle_past"] = [], []
+    info["throttle_known"] = False
+    vc = shutil.which("vcgencmd")
+    if vc:
+        try:
+            out = subprocess.run([vc, "get_throttled"], capture_output=True, text=True, timeout=3).stdout
+            mm = re.search(r"0x([0-9a-fA-F]+)", out or "")
+            if mm:
+                val = int(mm.group(1), 16)
+                info["throttle_known"] = True
+                for bit, text, now_flag in _THROTTLE_BITS:
+                    if val & (1 << bit):
+                        info["throttle_now" if now_flag else "throttle_past"].append(text)
+        except Exception:
+            pass
+    try:
+        la = os.getloadavg()
+        info["load"] = [round(x, 2) for x in la]
+    except OSError:
+        info["load"] = None
+    info["cpus"] = os.cpu_count() or 1
+    mem = {}
+    for line in (_read("/proc/meminfo") or "").splitlines():
+        k, _, v = line.partition(":")
+        if k in ("MemTotal", "MemAvailable"):
+            try:
+                mem[k] = int(v.strip().split()[0]) * 1024
+            except (ValueError, IndexError):
+                pass
+    info["mem_total"] = mem.get("MemTotal")
+    info["mem_avail"] = mem.get("MemAvailable")
+    try:
+        du = shutil.disk_usage(os.path.dirname(os.path.abspath(DB_PATH)) or ".")
+        info["disk_total"], info["disk_free"] = du.total, du.free
+    except OSError:
+        info["disk_total"] = info["disk_free"] = None
+    up = _read("/proc/uptime")
+    try:
+        info["uptime_sec"] = int(float(up.split()[0])) if up else None
+    except ValueError:
+        info["uptime_sec"] = None
+    rss = re.search(r"^VmRSS:\s+(\d+)\s+kB", _read("/proc/self/status") or "", re.M)
+    info["gw_rss"] = int(rss.group(1)) * 1024 if rss else None
+    info["gw_start_ts"] = APP_START_TS
+    info["versions"] = {"meshtastic": _pkg_version("meshtastic"), "flask": _pkg_version("flask")}
+    sizes = {}
+    for label, path in (("main", DB_PATH), ("telemetry", TELEMETRY_DB_PATH)):
+        n = 0
+        for p in (path, path + "-wal"):
+            try:
+                n += os.path.getsize(p)
+            except OSError:
+                pass
+        sizes[label] = n
+    info["db_sizes"] = sizes
+    return info
+
+
+def radio_info(iface: Any) -> Dict[str, Any]:
+    """Firmware, hardware, region, preset and role as the radio reports them."""
+    out: Dict[str, Any] = {}
+    if iface is None:
+        return out
+    try:
+        from google.protobuf.json_format import MessageToDict
+    except Exception:
+        return out
+    try:
+        md = getattr(iface, "metadata", None)
+        if md is not None:
+            d = MessageToDict(md)
+            out["firmware"] = d.get("firmwareVersion", "")
+            out["hw_model"] = d.get("hwModel", "")
+    except Exception:
+        pass
+    try:
+        lc = getattr(getattr(iface, "localNode", None), "localConfig", None)
+        if lc is not None:
+            d = MessageToDict(lc)
+            lora = d.get("lora", {})
+            out["region"] = lora.get("region", "")
+            out["preset"] = lora.get("modemPreset", "LONG_FAST") if lora.get("usePreset", True) else "custom"
+            out["hop_limit"] = lora.get("hopLimit")
+            out["tx_power"] = lora.get("txPower")
+            out["role"] = d.get("device", {}).get("role", "CLIENT")
+    except Exception:
+        pass
+    try:
+        mi = getattr(iface, "myInfo", None)
+        if mi is not None:
+            d = MessageToDict(mi)
+            out["reboot_count"] = d.get("rebootCount")
+    except Exception:
+        pass
+    return out
+
+
+def fmt_bytes(n: Optional[float]) -> str:
+    if n is None:
+        return "—"
+    for unit in ("B", "kB", "MB", "GB", "TB"):
+        if abs(n) < 1024 or unit == "TB":
+            return f"{n:.0f} {unit}" if unit in ("B", "kB") else f"{n:.1f} {unit}"
+        n /= 1024.0
+    return f"{n:.1f} TB"
+
+
+def fmt_duration(sec: Optional[int]) -> str:
+    if sec is None:
+        return "—"
+    d, r = divmod(int(sec), 86400)
+    h, r = divmod(r, 3600)
+    m = r // 60
+    return (f"{d} d {h} h" if d else f"{h} h {m} min" if h else f"{m} min")
+
+
 class Gateway:
     def __init__(self, host: str, conn: sqlite3.Connection):
         self.my_id = None
@@ -2927,6 +3492,14 @@ class Gateway:
         self._down_since = None
         self._resolve_my_id()
         self.seed_nodes_from_iface()
+        # Once: map links from the traceroutes made before links were kept.
+        if self.my_id and get_setting(self.db, "links_backfill_v1", "") != "1":
+            try:
+                n = links_backfill_traceroutes(self.db, self.my_id)
+                print(f"[GW] links from earlier traceroutes: {n}")
+            except Exception as e:
+                print(f"[GW] links backfill error: {e}")
+            set_setting(self.db, "links_backfill_v1", "1")
         self._last_node_refresh_ts = 0
         self.refresh_nodes_from_iface(force=True)
         self.refresh_channels_from_iface()
@@ -3108,6 +3681,13 @@ class Gateway:
                 except Exception as e:
                     print(f"[GW] telemetry error: {e}")
 
+            # Neighbour reports -> links (who hears whom)
+            if isinstance(dec_tr, dict) and dec_tr.get("portnum") == "NEIGHBORINFO_APP":
+                try:
+                    links_from_neighborinfo(self.db, packet, rx_time)
+                except Exception as e:
+                    print(f"[GW] neighborinfo error: {e}")
+
             # Robust text logging: some setups don't emit meshtastic.receive.text
             decoded = packet.get("decoded")
             if isinstance(decoded, dict):
@@ -3148,6 +3728,20 @@ class Gateway:
                     update_node_direct_signal(self.db, from_id or "", rx_rssi, rx_snr, rx_time)
                 except Exception:
                     pass
+            # Signal history (node page) and the link "this node -> gateway" (map)
+            if from_id and from_id != self.my_id:
+                try:
+                    signal_note(node_num_from_id(from_id), rx_time, hops_v, rx_rssi, rx_snr)
+                except Exception as e:
+                    print(f"[GW] signal history error: {e}")
+                if hops_v == 0 and rx_snr is not None and self.my_id:
+                    now_f = time.time()
+                    if now_f - _LINK_LAST.get(from_id, 0) >= LINK_DIRECT_MIN_INTERVAL:
+                        _LINK_LAST[from_id] = now_f
+                        try:
+                            link_upsert(self.db, from_id, self.my_id, rx_snr, rx_time, "direct")
+                        except Exception as e:
+                            print(f"[GW] link error: {e}")
 
             if pos:
                 # The fix time from the node; the receive time when it has none or
@@ -3241,12 +3835,33 @@ class Gateway:
             hops = max(TRACEROUTE_DEFAULT_HOPS, min(hops, 7))
             tr_insert(self.db, sender_id, hops, source="cmd", requested_by=sender_id)
             return
+        if service == "ping":
+            log_service_event(self.db, "ping", sender_id, to_id, "PING", "req", "")
+            self._queue_service_reply("ping", "PING", sender_id, to_id, ch_i,
+                                      ping_reply(packet, self._own_short_name()))
+            return
+        if service == "fcast" and not query:
+            # No place: the asking node's own position, else the gateway's.
+            pos = node_position(self.db, sender_id)
+            if pos:
+                query = f"@{pos[0]:.4f},{pos[1]:.4f}"
+            else:
+                pos = node_position(self.db, self.my_id) if self.my_id else None
+                if pos:
+                    query = f"@{pos[0]:.4f},{pos[1]:.4f}#gw"
         job = {"service": service, "query": query, "sender_id": sender_id,
                "to_id": to_id, "channel": ch_i}
         try:
             self.svc_queue.put_nowait(job)
         except queue.Full:
             log_service_event(self.db, service, sender_id, to_id, query, "fail", "service queue full")
+
+    def _own_short_name(self) -> str:
+        if not self.my_id:
+            return ""
+        with DB_LOCK:
+            r = self.db.execute("SELECT short_name FROM nodes WHERE node_id = ?", (self.my_id,)).fetchone()
+        return (r[0] or "").strip() if r else ""
 
     def _queue_service_reply(self, service: str, query: str, sender_id: str, to_id: Optional[str],
                              channel: Optional[int], reply: str) -> None:
@@ -3403,6 +4018,11 @@ class Gateway:
         if row is None:
             return
         print(f"[GW] TRACEROUTE id={tr_id} {status} {fields.get('error') or ''}")
+        if status == "done":
+            try:
+                links_from_traceroute(self.db, tr_view(self.db, row, self.my_id), ts)
+            except Exception as e:
+                print(f"[GW] traceroute links error: {e}")
         if row["source"] == "cmd" and row["requested_by"]:
             text = tr_text(tr_view(self.db, row, self.my_id))
             self._queue_service_reply("trace", "TRACE", row["requested_by"], self.my_id, None, text)
@@ -3551,6 +4171,13 @@ class Gateway:
                     sweep_stale_pending_acks(self.db)
                 except Exception:
                     pass
+                # signal history: store the 30-minute buckets that have ended
+                if utc_ts() - getattr(self, "_sig_flush_ts", 0) >= 60:
+                    self._sig_flush_ts = utc_ts()
+                    try:
+                        signal_flush_old()
+                    except Exception as e:
+                        print(f"[GW] signal flush error: {e}")
                 # traceroutes: send the next queued one, time out unanswered ones
                 try:
                     self._process_traceroutes()
@@ -3790,6 +4417,8 @@ app.jinja_env.globals["node_display"] = node_display
 app.jinja_env.globals["iso_utc"] = iso_utc
 app.jinja_env.globals["app_version"] = APP_VERSION
 app.jinja_env.globals["max_text_bytes"] = MAX_TEXT_BYTES
+app.jinja_env.globals["fmt_bytes"] = fmt_bytes
+app.jinja_env.globals["fmt_duration"] = fmt_duration
 # Short notices after a refused form (?err=...), shown at the top of the page.
 app.jinja_env.globals["mg_notices"] = {
     "too_long": f"The message was not sent: it is longer than {MAX_TEXT_BYTES} bytes, the most one Meshtastic "
@@ -4147,6 +4776,96 @@ def chat_send(node_id: str):
         return redirect(url_for("chat_with", node_id=node_id, err="too_long"))
     queue_outbox(DB_CONN, node_id, None, text)
     return redirect(url_for("chat_with", node_id=node_id))
+
+@app.get("/node/<node_id>")
+def node_view(node_id: str):
+    """Everything about one node: details, signal history and telemetry graphs,
+    neighbours, recent messages, traceroutes and service requests."""
+    node_id = (node_id or "").strip().lower()
+    if not NODE_ID_RE.fullmatch(node_id):
+        abort(404)
+    DB_CONN.row_factory = sqlite3.Row
+    with DB_LOCK:
+        node = DB_CONN.execute("SELECT * FROM nodes WHERE node_id = ?", (node_id,)).fetchone()
+    if node is None:
+        abort(404)
+    node = dict(node)
+    my_id = gateway.my_id or ""
+    own = node_position(DB_CONN, my_id) if my_id else None
+    dist = None
+    if own and node.get("last_lat") is not None and node.get("last_lon") is not None:
+        dist = round(haversine_km(own[0], own[1], float(node["last_lat"]), float(node["last_lon"])), 1)
+    # role and firmware details the radio knows (best-effort)
+    role = ""
+    try:
+        live = (getattr(gateway.iface, "nodes", {}) or {}).get(node_id) if gateway.iface else None
+        role = ((live or {}).get("user") or {}).get("role", "") or ""
+    except Exception:
+        role = ""
+    now = utc_ts()
+    with DB_LOCK:
+        counts = {
+            "pos_24h": DB_CONN.execute("SELECT COUNT(*) FROM positions WHERE node_id = ? AND ts >= ?",
+                                       (node_id, now - 86400)).fetchone()[0],
+            "pos_all": DB_CONN.execute("SELECT COUNT(*) FROM positions WHERE node_id = ?", (node_id,)).fetchone()[0],
+        }
+        bcasts = DB_CONN.execute(f"""
+            SELECT ts, ts_iso, text, channel, channel_name FROM messages
+            WHERE from_id = ? AND direction = 'in' AND {BROADCAST_SQL}
+            ORDER BY ts DESC LIMIT 8""", (node_id,)).fetchall()
+        svc = DB_CONN.execute("""
+            SELECT ts, ts_iso, service, query, status FROM service_log
+            WHERE from_id = ? ORDER BY ts DESC LIMIT 8""", (node_id,)).fetchall()
+        trs = DB_CONN.execute("SELECT * FROM traceroutes WHERE target_id = ? ORDER BY id DESC LIMIT 5",
+                              (node_id,)).fetchall()
+    try:
+        dms = list(reversed(chat_messages(DB_CONN, node_id, 8)))
+    except Exception:
+        dms = []
+    traces = [tr_view(DB_CONN, r, my_id) for r in trs]
+    # neighbours: links with this node, newest report per direction
+    neigh = []
+    for p in links_list(DB_CONN, now - 30 * 86400, node_id):
+        other = p["b"] if p["a"] == node_id else p["a"]
+        heard_by_other = p["ab"] if p["a"] == node_id else p["ba"]   # node -> other
+        heard_from_other = p["ba"] if p["a"] == node_id else p["ab"]  # other -> node
+        neigh.append({"other": _node_brief(DB_CONN, other), "out": heard_by_other, "in": heard_from_other,
+                      "ts": max(x["ts"] for x in (heard_by_other, heard_from_other) if x)})
+    neigh.sort(key=lambda x: -x["ts"])
+    has_telem = node_num_from_id(node_id) in telemetry_node_nums(TELEM_CONN)
+    try:
+        hop_default = int(get_setting(DB_CONN, TRACEROUTE_HOPS_KEY, str(TRACEROUTE_DEFAULT_HOPS)))
+    except (TypeError, ValueError):
+        hop_default = TRACEROUTE_DEFAULT_HOPS
+    return render_template("node.html", host=HOST, extra_head="", n=node, node_id=node_id,
+                           name=node_display(node.get("long_name"), node.get("short_name"), node_id),
+                           my_id=my_id, distance_km=dist, role=role, counts=counts, bcasts=bcasts, svc=svc,
+                           dms=dms, traces=traces, neigh=neigh, has_telem=has_telem, hop_default=hop_default,
+                           node_num=node_num_from_id(node_id))
+
+
+@app.get("/map/links")
+def map_links():
+    """Links between nodes with a known position, heard within the window."""
+    win_sec = parse_window_to_seconds(normalize_window(request.args.get("window")))
+    since = utc_ts() - win_sec
+    out = []
+    pos_cache: Dict[str, Optional[Tuple[float, float]]] = {}
+
+    def pos(nid):
+        if nid not in pos_cache:
+            pos_cache[nid] = node_position(DB_CONN, nid)
+        return pos_cache[nid]
+    for p in links_list(DB_CONN, since):
+        pa, pb = pos(p["a"]), pos(p["b"])
+        if not pa or not pb:
+            continue
+        a, b = _node_brief(DB_CONN, p["a"]), _node_brief(DB_CONN, p["b"])
+        out.append({"a": p["a"], "b": p["b"], "a_short": a["short"], "b_short": b["short"],
+                    "a_name": a["name"], "b_name": b["name"],
+                    "a_pos": pa, "b_pos": pb, "ab": p["ab"], "ba": p["ba"]})
+    return jsonify({"links": out, "since": since})
+
 
 @app.get("/map")
 def map_view():
@@ -4645,8 +5364,18 @@ def status_view():
         posinfo=posinfo, pos_saved=request.args.get("pos_saved"),
         msginfo=msginfo, msg_saved=request.args.get("msg_saved"),
         last_rx_ts=gateway.last_rx_ts or None,
+        sysinfo=_safe(system_info, {}), radio=_safe(lambda: radio_info(gateway.iface if connected else None), {}),
+        now_ts=utc_ts(),
         pos_retention_min=POSITION_RETENTION_MIN, pos_retention_max=POSITION_RETENTION_MAX,
     )
+
+
+def _safe(fn, default):
+    try:
+        return fn()
+    except Exception as e:
+        print(f"[WEB] status info error: {e}")
+        return default
 
 
 @app.post("/status/messages", endpoint="status_messages")

@@ -1,0 +1,184 @@
+{% extends "base.html" %}
+{% import "_macros.html" as ui %}
+{% block extra_head %}
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/uplot@1.6.32/dist/uPlot.min.css">
+{% endblock %}
+{% block body %}
+{%- set relayed = n.last_hops is not none and n.last_hops > 0 -%}
+<div class="page-head">
+  <h5><i class="bi bi-person-badge"></i> {{ name }}
+    <span class="node-id">{{ node_id }}</span>
+    {% if node_id == my_id %}<span class="chip">this gateway</span>{% endif %}
+    {% if n.hw_model %}<span class="chip mono">{{ n.hw_model }}</span>{% endif %}
+    {% if role %}<span class="chip mono">{{ role }}</span>{% endif %}
+  </h5>
+  <div class="toolbar">
+    {% if node_id != my_id %}
+    <a class="btn btn-sm btn-outline-primary" href="{{ url_for('chat_with', node_id=node_id) }}"><i class="bi bi-chat-dots"></i> Chat</a>
+    <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('send_form', to_id=node_id) }}"><i class="bi bi-pencil-square"></i> Send</a>
+    <form method="post" action="{{ url_for('traceroute_start') }}" class="m-0">
+      <input type="hidden" name="target" value="{{ node_id }}">
+      <button class="btn btn-sm btn-outline-success" type="submit" name="hops" value="{{ hop_default }}" title="Traceroute now (hop limit {{ hop_default }})"><i class="bi bi-signpost-split"></i> Traceroute</button>
+    </form>
+    {% endif %}
+    {% if n.last_lat is not none and n.last_lon is not none %}
+      <a class="btn btn-sm btn-outline-primary" href="{{ url_for('map_view', focus=node_id, window='1w') }}"><i class="bi bi-geo-alt"></i> Map</a>
+    {% endif %}
+    {% if has_telem %}
+      <a class="btn btn-sm btn-outline-primary" href="{{ url_for('debug_view', tab='telemetry', node=node_id) }}"><i class="bi bi-graph-up"></i> Telemetry</a>
+    {% endif %}
+  </div>
+</div>
+
+<div class="row g-3 mb-3">
+  <div class="col-xl-4">
+    <div class="card h-100"><div class="card-body">
+      <div class="card-title-sm">Details</div>
+      <dl class="row small mb-0 sys-dl">
+        <dt class="col-5">Long name</dt><dd class="col-7">{{ n.long_name or '—' }}</dd>
+        <dt class="col-5">Short name</dt><dd class="col-7">{{ n.short_name or '—' }}</dd>
+        <dt class="col-5">Node number</dt><dd class="col-7 mono">{{ node_num }}</dd>
+        <dt class="col-5">Hardware</dt><dd class="col-7 mono">{{ n.hw_model or '—' }}</dd>
+        <dt class="col-5">Last heard</dt><dd class="col-7 mono">{{ ui.ts(n.last_seen_ts, n.last_seen_iso) if n.last_seen_ts else '—' }}</dd>
+        <dt class="col-5">Hops</dt><dd class="col-7 mono">{{ n.last_hops if n.last_hops is not none else '—' }}{% if n.last_hops == 0 %} <span class="dim">(direct neighbour)</span>{% endif %}</dd>
+        <dt class="col-5">Signal</dt>
+        <dd class="col-7 mono">
+          {% if relayed and n.direct_ts %}
+            {{ n.direct_rssi }} dBm / {{ n.direct_snr }} dB <i class="bi bi-clock-history"></i>
+            <div class="dim">last heard directly {{ ui.ts(n.direct_ts, iso_utc(n.direct_ts)) }}</div>
+            <div class="sig-relay">now via a relay: {{ n.last_rssi }} / {{ n.last_snr }}</div>
+          {% elif relayed %}
+            <span class="sig-relay" title="The relay's signal, not this node's">{{ n.last_rssi }} dBm / {{ n.last_snr }} dB</span>
+            <div class="dim">only heard via relays</div>
+          {% elif n.last_rssi is not none %}
+            {{ n.last_rssi }} dBm / {{ n.last_snr }} dB
+          {% else %}—{% endif %}
+        </dd>
+        <dt class="col-5">Position</dt>
+        <dd class="col-7 mono mb-0">
+          {% if n.last_lat is not none %}
+            {{ '%.5f'|format(n.last_lat) }}, {{ '%.5f'|format(n.last_lon) }}{% if n.last_alt is not none %} · {{ n.last_alt|int }} m{% endif %}
+            {% if n.last_pos_ts %}<div class="dim">{{ ui.ts(n.last_pos_ts, n.last_pos_iso) }}</div>{% endif %}
+            {% if distance_km is not none and node_id != my_id %}<div>{{ '%.1f'|format(distance_km) }} km from the gateway</div>{% endif %}
+            <div class="dim">{{ counts.pos_24h }} position{{ '' if counts.pos_24h == 1 else 's' }} in 24 h, {{ counts.pos_all }} stored</div>
+          {% else %}<span class="dim">not known</span>{% endif %}
+        </dd>
+      </dl>
+    </div></div>
+  </div>
+
+  <div class="col-xl-8">
+    <div class="card h-100"><div class="card-body">
+      <div id="tmPane" data-single="1" data-node="{{ node_id }}" data-my-id="{{ my_id }}">
+        <div id="tmMain">
+          <div class="tm-head">
+            <div class="card-title-sm m-0">Signal{% if has_telem %} and telemetry{% endif %}</div>
+            <div class="toolbar">
+              <div class="btn-group seg" role="group" id="tmRange">
+                <button type="button" class="btn btn-outline-secondary" data-range="24h">24 h</button>
+                <button type="button" class="btn btn-outline-secondary" data-range="7d">7 d</button>
+                <button type="button" class="btn btn-outline-secondary" data-range="30d">30 d</button>
+                <button type="button" class="btn btn-outline-secondary" data-range="1y">1 y</button>
+              </div>
+              <button type="button" class="btn btn-sm btn-outline-secondary d-none" id="tmReset" title="Back to the whole period (or double-click a graph)"><i class="bi bi-zoom-out"></i> Reset zoom</button>
+              <a class="btn btn-sm btn-outline-secondary" id="tmCsv" href="#" title="Download the values of this period as CSV"><i class="bi bi-download"></i> CSV</a>
+            </div>
+          </div>
+          <div class="tm-info" id="tmInfo"></div>
+          <div class="row g-3" id="tmCharts"></div>
+        </div>
+      </div>
+    </div></div>
+  </div>
+</div>
+
+<div class="row g-3 mb-3">
+  <div class="col-xl-6">
+    <div class="card h-100"><div class="card-body">
+      <div class="card-title-sm">Neighbours <span class="text-lowercase fw-normal">(last 30 days)</span></div>
+      {% if neigh %}
+      <div class="table-responsive">
+      <table class="table table-sm align-middle mb-0 small">
+        <thead><tr><th>Node</th><th title="How well the other node heard this one">Hears it</th><th title="How well this node heard the other one">Heard by it</th><th>Last</th></tr></thead>
+        <tbody>
+        {% for x in neigh %}
+          <tr>
+            <td>{% if x.other.id %}<a href="{{ url_for('node_view', node_id=x.other.id) }}">{{ x.other.name }}</a>{% else %}{{ x.other.name }}{% endif %}
+              {% if x.other.id == my_id %}<span class="chip">gateway</span>{% endif %}</td>
+            <td class="mono">{% if x.out %}{{ x.out.snr if x.out.snr is not none else '?' }} dB <span class="dim">{{ x.out.source }}</span>{% else %}<span class="dim">—</span>{% endif %}</td>
+            <td class="mono">{% if x['in'] %}{{ x['in'].snr if x['in'].snr is not none else '?' }} dB <span class="dim">{{ x['in'].source }}</span>{% else %}<span class="dim">—</span>{% endif %}</td>
+            <td class="mono text-nowrap">{{ ui.ts(x.ts, iso_utc(x.ts)) }}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      </div>
+      <div class="form-text">From direct reception by the gateway, traceroutes and neighbour reports. SNR in dB: above 0 good, below −10 weak.</div>
+      {% else %}
+        <div class="small text-body-secondary">No links known yet. They come from packets the gateway hears directly, from traceroutes and from neighbour reports.</div>
+      {% endif %}
+    </div></div>
+  </div>
+
+  <div class="col-xl-6">
+    <div class="card h-100"><div class="card-body">
+      <div class="card-title-sm">Messages</div>
+      {% if dms or bcasts %}
+      <ul class="list-unstyled small mb-0 node-msgs">
+        {% for m in dms %}
+          <li><span class="mono dim">{{ ui.ts(m.ts, m.ts_iso) }}</span>
+            <span class="badge rounded-pill {{ 'text-bg-primary' if m.direction == 'out' else 'text-bg-light border' }}">{{ 'to it' if m.direction == 'out' else 'DM' }}</span>
+            {{ m.text }}</li>
+        {% endfor %}
+        {% for m in bcasts %}
+          <li><span class="mono dim">{{ ui.ts(m.ts, m.ts_iso) }}</span>
+            <span class="badge rounded-pill text-bg-secondary" title="Broadcast on channel {{ m.channel or 0 }}">ch {{ m.channel or 0 }}</span>
+            {{ m.text }}</li>
+        {% endfor %}
+      </ul>
+      {% if node_id != my_id %}<div class="mt-2"><a class="small" href="{{ url_for('chat_with', node_id=node_id) }}">Whole conversation in Chat</a></div>{% endif %}
+      {% else %}
+        <div class="small text-body-secondary">No messages from or to this node.</div>
+      {% endif %}
+    </div></div>
+  </div>
+</div>
+
+<div class="row g-3">
+  <div class="col-xl-6">
+    <div class="card h-100"><div class="card-body">
+      <div class="card-title-sm">Traceroutes</div>
+      {% if traces %}
+      <ul class="list-unstyled small mb-0">
+        {% for t in traces %}
+          <li class="mb-1">
+            <a class="mono" href="{{ url_for('traceroute_view', id=t.id) }}">{{ ui.ts(t.created_ts, t.created) }}</a>
+            {{ ui.tr_badge(t) }}
+            {% if t.done and t.towards %}<span class="mono">{% for h in t.towards %}{{ ' → ' if not loop.first }}{{ h.short }}{% if not loop.first and h.snr is not none %} ({{ h.snr }}){% endif %}{% endfor %}</span>{% endif %}
+          </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+        <div class="small text-body-secondary">No traceroutes to this node yet.</div>
+      {% endif %}
+    </div></div>
+  </div>
+  <div class="col-xl-6">
+    <div class="card h-100"><div class="card-body">
+      <div class="card-title-sm">Service requests</div>
+      {% if svc %}
+      <ul class="list-unstyled small mb-0">
+        {% for r in svc %}
+          <li><span class="mono dim">{{ ui.ts(r.ts, r.ts_iso) }}</span> <span class="mono">{{ r.service }}</span> {{ r.query or '' }}
+            <span class="badge rounded-pill text-bg-light border">{{ r.status }}</span></li>
+        {% endfor %}
+      </ul>
+      {% else %}
+        <div class="small text-body-secondary">This node has not asked the gateway's services anything.</div>
+      {% endif %}
+    </div></div>
+  </div>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/uplot@1.6.32/dist/uPlot.iife.min.js"></script>
+<script src="{{ url_for('static', filename='telemetry.js') }}?v={{ app_version }}"></script>
+{% endblock %}

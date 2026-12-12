@@ -266,6 +266,28 @@ def build_demo_telemetry(g) -> None:
     series("!5e10a003", 200, 12, handheld(40), gaps=[(ago(60 * 70), ago(60 * 40))])
     series("!a1b2c3d2", 45, 2, handheld(30))
     series(GW, 365, 1, gateway)
+
+    # Signal history (node page): 30-minute buckets for a week.
+    for nid, _ln, _sn, _hw, _lat, _lon, rssi, snr, hops, mins in NODES:
+        if nid == GW or rssi is None:
+            continue
+        num = int(nid[1:], 16)
+        t_end = ago(mins) - ago(mins) % 1800
+        t = t_end - 7 * 86400
+        while t <= t_end:
+            h = (t % 86400) / 3600
+            pk = max(1, int(rnd.gauss(4 if (hops or 0) <= 1 else 2, 1.5)))
+            direct = hops == 0 or (nid == "!5e10a004" and 4 <= h <= 8 and rnd.random() < 0.7)
+            if direct:
+                swing = 2.5 * math.sin((h - 15) / 24 * 2 * math.pi)        # a little weaker in the afternoon
+                base_r = rssi if hops == 0 else -79
+                base_s = snr if hops == 0 else 3.25
+                rows.append((num, 200, t + 900, round(base_r - swing + rnd.gauss(0, 2.2), 2)))
+                rows.append((num, 201, t + 900, round(base_s - swing / 2 + rnd.gauss(0, 1.3), 2)))
+            hop_v = 0 if direct else (hops if hops is not None else 2) + (1 if rnd.random() < 0.12 else 0)
+            rows.append((num, 202, t + 900, float(hop_v)))
+            rows.append((num, 203, t + 900, float(pk)))
+            t += 1800
     with g.TELEM_LOCK:
         conn.executemany("INSERT OR REPLACE INTO samples(node_num, metric, ts, value) VALUES (?, ?, ?, ?)", rows)
         conn.execute("DELETE FROM series")
@@ -369,6 +391,17 @@ def build_demo(g) -> None:
             fields.update(route_json=json.dumps(rd["route"]), snr_towards_json=json.dumps(rd["snr_towards"]),
                           route_back_json=json.dumps(rd["route_back"]), snr_back_json=json.dumps(rd["snr_back"]))
         g.tr_update(conn, tid, **fields)
+    # Links: who hears whom (from the traceroutes above, direct reception, neighbour reports)
+    g.links_backfill_traceroutes(conn, GW)
+    for nid, ln, sn, hw, lat, lon, rssi, snr, hops, mins in NODES:
+        if hops == 0 and snr is not None and nid != GW:
+            g.link_upsert(conn, nid, GW, snr, ago(mins), "direct")
+    g.link_upsert(conn, "!5e10a004", GW, 3.25, ago(300), "direct")      # Lake Base, heard directly this morning
+    for a, b, snr, mins in [("!5e10a002", "!5e10a003", -6.5, 40), ("!5e10a003", "!5e10a002", -5.0, 40),
+                            ("!5e10a001", "!5e10a006", -9.25, 80), ("!5e10a006", "!5e10a001", -11.0, 80),
+                            ("!5e10a004", "!5e10a007", 1.5, 100), ("!5e10a005", "!5e10a001", 4.75, 60),
+                            ("!5e10a002", "!5e10a004", -2.0, 70), ("!5e10a004", "!5e10a002", -3.5, 70)]:
+        g.link_upsert(conn, a, b, snr, ago(mins), "neighbor")
     g.set_setting(conn, g.TRACEROUTE_HOPS_KEY, "4")
     g.set_setting(conn, "svc_taf_enabled", "0")          # one service switched off
     g.set_setting(conn, g.METAR_ENABLED_KEY, "1")
@@ -544,6 +577,29 @@ async def shoot(chrome: str | None, assets: str | None) -> None:
             localStorage.removeItem('mg-map-track');
             sessionStorage.removeItem('mg-map-track-period'); sessionStorage.removeItem('mg-map-track-nodes');
         }""")
+
+        # links between nodes (who hears whom)
+        await pg.evaluate("() => localStorage.setItem('mg-map-links', '1')")
+        await pg.goto(base + "/map?window=1d")
+        await pg.wait_for_timeout(1500)
+        await pg.evaluate("""(gj) => {
+            const el = document.getElementById('map'); el.style.background = '#dcebf7';
+            map.createPane('coast'); map.getPane('coast').style.zIndex = 300;   // below the links
+            L.geoJSON(JSON.parse(gj), {pane: 'coast', style: {color: '#9aa5b1', weight: 1, fillColor: '#f6f3ec', fillOpacity: 1}})
+             .addTo(map);
+            map.fitBounds(L.latLngBounds([[60.10, 24.40], [60.37, 24.97]]), {padding: [10, 10]});
+        }""", outline)
+        await pg.wait_for_timeout(1200)
+        await snap(pg, "map_links", full=False)
+        await pg.evaluate("() => localStorage.removeItem('mg-map-links')")
+
+        # the node page of Lake Base: details and the signal history
+        await pg.set_viewport_size({"width": 1440, "height": 1400})
+        await pg.goto(base + "/node/!5e10a004")
+        await pg.wait_for_timeout(2200)
+        bottom = await pg.evaluate("document.querySelectorAll('#tmCharts > div')[3].getBoundingClientRect().bottom")
+        await snap(pg, "node", clip={"x": 0, "y": 64, "width": 1440, "height": bottom + 20 - 64})
+        await pg.set_viewport_size({"width": 1440, "height": 900})
 
         # route of traceroute 4 on the map
         await pg.goto(base + "/map?window=1d&trace=4")

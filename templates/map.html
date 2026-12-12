@@ -424,6 +424,9 @@
   try { labelsOn = localStorage.getItem(LABELS_KEY) === "1"; } catch (e) {}
   // The short name as a label (labels on) or as a tooltip when pointing at it.
   function bindNodeLabel(m, text) {
+    const key = (labelsOn ? "1|" : "0|") + (text || "");
+    if (m.options.mgLabelKey === key) return;      // already like this: leave it alone
+    m.options.mgLabelKey = key;
     m.unbindTooltip();      // switching between the two kinds needs a fresh tooltip
     if (!text) return;
     if (labelsOn) m.bindTooltip(esc(text), {permanent: true, direction: "right", offset: [9, 0], className: "node-label", opacity: 0.9});
@@ -545,11 +548,12 @@
     if (data.now) clockSkew = data.now * 1000 - Date.now();
     setNodeList(data.nodes);
 
-    // Keep an open popup open across the refresh (clearing the layer closes it).
-    let openId = null;
-    for (const [id, mk] of markers) { if (mk.isPopupOpen && mk.isPopupOpen()) { openId = id; break; } }
-    markerLayer.clearLayers();
+    // Update the circles in place: only nodes that left the list are removed and
+    // only new ones added, and an open details box only gets its text changed
+    // when something in it changed, so it never closes and reopens (no flicker).
+    const listed = new Set();
     for (const n of data.nodes) {
+      listed.add(n.node_id);
       const fill   = n.recent ? "#22c55e" : "#3b82f6";
       const stroke = n.recent ? "#15803d" : "#1d4ed8";
       let m = markers.get(n.node_id);
@@ -564,18 +568,24 @@
         });
         markers.set(n.node_id, m);
       } else {
-        m.setLatLng([n.lat, n.lon]);
-        m.setStyle({ fillColor: fill, color: stroke });
+        const ll = m.getLatLng();
+        if (ll.lat !== n.lat || ll.lng !== n.lon) m.setLatLng([n.lat, n.lon]);
+        if (m.options.fillColor !== fill) m.setStyle({ fillColor: fill, color: stroke });
       }
-      m.bindPopup(popupHtml(n));
+      const html = popupHtml(n);
+      if (m.options.mgPopupHtml !== html) {
+        m.options.mgPopupHtml = html;
+        if (m.getPopup()) m.setPopupContent(html); else m.bindPopup(html);
+      }
       const tipText = (n.short && n.short.length) ? n.short : (n.name || n.node_id || "");
       m.options.mgLabel = tipText;
       bindNodeLabel(m, tipText);
-      m.addTo(markerLayer);
+      if (!markerLayer.hasLayer(m)) m.addTo(markerLayer);
+    }
+    for (const [id, m] of markers) {
+      if (!listed.has(id) && markerLayer.hasLayer(m)) markerLayer.removeLayer(m);
     }
     applySearchToMarkers();
-
-    if (openId && markers.has(openId) && markerLayer.hasLayer(markers.get(openId))) markers.get(openId).openPopup();
     focusNode(data.nodes);
     refreshLinks(false);
     await refreshTracks();

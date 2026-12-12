@@ -86,6 +86,10 @@ User-facing notes are in `doc/whats_new.md` (shown in the What's new window).
   routes, and the template uses `MAP_WINDOW = {{ window|tojson }}` with `encodeURIComponent`.
 
 ### Fixed
+- Map: the details box of a node blinked at every refresh (2–10 s): all markers were removed and added again,
+  which closed the popup before it was reopened. Markers are now updated in place (removed only when the node
+  leaves the list, added only when new), the popup text is replaced only when it changed (`setPopupContent`),
+  and tooltips/labels are rebound only when their text or the *Short names* box changed.
 - Map list in *Last* mode left out nodes with a track in the chosen time when they had not been heard within the
   map window (e.g. a tracker quiet for 2 h with *Last 6 hours*); `/map/data` now always adds the nodes with
   track points in the period (`in_window: false`, shown as *older*), not only with `period=1`.

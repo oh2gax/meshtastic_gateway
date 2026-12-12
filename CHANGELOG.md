@@ -9,6 +9,10 @@ User-facing notes are in `doc/whats_new.md` (shown in the What's new window).
 ## [2026-12-12]
 
 ### Added (late afternoon)
+- **Map: short names on the map.** Tick box *Short names on the map* (`#showLabels`, localStorage
+  `mg-map-labels`, default off): every marker gets a permanent tooltip (`.node-label`) with the short name (long
+  name or ID without one) instead of the hover tooltip; `bindNodeLabel()` rebinds on toggle and on each refresh;
+  labels fade with the search.
 - **Map: *Clear* resets the Tracks panel.** `clearTracks()` also sets *Last* with the default minutes
   (`TRK_DEFAULT_MIN`, 60), resets the day/time range and empties the node search; the link is shown also with
   nothing ticked whenever the panel is not at its start (`trkAtStart()`). Window, sort, Links and the map view stay.

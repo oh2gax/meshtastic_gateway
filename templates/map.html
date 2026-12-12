@@ -105,6 +105,10 @@
         <span class="dot dot-old ms-2"></span>older
       </div>
       <div class="form-check mt-2 mb-0">
+        <input class="form-check-input" type="checkbox" id="showLabels">
+        <label class="form-check-label" for="showLabels" title="A label with the short name next to every node on the map (the long name or ID when it has no short name)">Short names on the map</label>
+      </div>
+      <div class="form-check mt-1 mb-0">
         <input class="form-check-input" type="checkbox" id="showLinks">
         <label class="form-check-label" for="showLinks" title="Lines between nodes that have heard each other within the map window: from direct reception by the gateway, traceroutes and neighbour reports">Links: who hears whom</label>
       </div>
@@ -408,8 +412,22 @@
     for (const [id, m] of markers) {
       const on = !searchHits || searchHits.has(id);
       m.setStyle({opacity: on ? 1 : 0.25, fillOpacity: on ? 0.85 : 0.15});
+      const tt = m.getTooltip && m.getTooltip();
+      if (tt && tt.options.permanent) tt.setOpacity(on ? 0.9 : 0.25);
       if (on && searchHits && markerLayer.hasLayer(m)) m.bringToFront();
     }
+  }
+
+  // ---- Short names on the map: a label next to every circle (off by default) ----
+  const LABELS_KEY = "mg-map-labels";
+  let labelsOn = false;
+  try { labelsOn = localStorage.getItem(LABELS_KEY) === "1"; } catch (e) {}
+  // The short name as a label (labels on) or as a tooltip when pointing at it.
+  function bindNodeLabel(m, text) {
+    m.unbindTooltip();      // switching between the two kinds needs a fresh tooltip
+    if (!text) return;
+    if (labelsOn) m.bindTooltip(esc(text), {permanent: true, direction: "right", offset: [9, 0], className: "node-label", opacity: 0.9});
+    else m.bindTooltip(esc(text), {direction: "top", offset: [0, -8]});
   }
   function zoomToNode(n) {
     map.setView([n.lat, n.lon], Math.max(map.getZoom(), 15));
@@ -551,9 +569,8 @@
       }
       m.bindPopup(popupHtml(n));
       const tipText = (n.short && n.short.length) ? n.short : (n.name || n.node_id || "");
-      if (tipText) {
-        m.bindTooltip(esc(tipText), { direction: "top", offset: [0, -8] });
-      }
+      m.options.mgLabel = tipText;
+      bindNodeLabel(m, tipText);
       m.addTo(markerLayer);
     }
     applySearchToMarkers();
@@ -869,6 +886,15 @@
     }
     document.getElementById("linkCount").textContent = `· ${(data.links || []).length} link${(data.links || []).length === 1 ? "" : "s"}`;
   }
+  const labelsBox = document.getElementById("showLabels");
+  labelsBox.checked = labelsOn;
+  labelsBox.addEventListener("change", () => {
+    labelsOn = labelsBox.checked;
+    try { localStorage.setItem(LABELS_KEY, labelsOn ? "1" : "0"); } catch (e) {}
+    for (const m of markers.values()) bindNodeLabel(m, m.options.mgLabel);
+    applySearchToMarkers();
+  });
+
   const linksBox = document.getElementById("showLinks");
   linksBox.checked = linksOn;
   linksBox.addEventListener("change", () => {

@@ -210,9 +210,12 @@ pre.debugbox, .logbox {
 [data-bs-theme="dark"] #map .leaflet-bar a.leaflet-disabled { color: #6b7280; background-color: rgba(24, 28, 35, .4); }
 .chip-oldid { text-decoration: none; background: var(--mg-surface-2); color: var(--mg-muted); border: 1px dashed var(--mg-border); font-weight: 500; }
 a.chip-oldid:hover { color: var(--mg-accent); border-color: var(--mg-accent); }
-.map-search { position: relative; }
-.map-search .bi-search { position: absolute; left: calc(.25rem + 9px); top: 50%; transform: translateY(-50%); font-size: .8rem; color: var(--mg-muted); pointer-events: none; }
-.map-search input { padding-left: 1.75rem; }
+.map-search, .mg-search { position: relative; }
+.map-search .bi-search, .mg-search .bi-search { position: absolute; left: calc(.25rem + 9px); top: 50%; transform: translateY(-50%); font-size: .8rem; color: var(--mg-muted); pointer-events: none; }
+.map-search input, .mg-search input { padding-left: 1.75rem; }
+.mg-search .bi-search { left: 9px; }
+.nodes-search { width: 17rem; }
+@media (max-width: 575.98px) { .nodes-search { width: 100%; order: 10; } }
 .mg-tools a { display: flex !important; align-items: center; justify-content: center; font-size: 15px; }
 [data-bs-theme="dark"] .leaflet-popup-content-wrapper,
 [data-bs-theme="dark"] .leaflet-popup-tip { background: #1b2028; color: #e6e9ef; }

@@ -7,6 +7,13 @@
     <span class="chip mono" data-mg-live="count">count={{ rows|length }}</span>
   </h5>
   <div class="toolbar">
+    <span class="small text-body-secondary" id="nodesSearchInfo"></span>
+    <div class="mg-search nodes-search">
+      <i class="bi bi-search"></i>
+      <input type="search" id="nodesSearch" class="form-control form-control-sm" placeholder="Search name, ID or hardware"
+             autocomplete="off" spellcheck="false" aria-label="Search nodes"
+             title="Shows only the matching nodes. Enter: open the first match's node page. Esc: clear. Shortcut: /">
+    </div>
     {{ ui.seg([
       ('2h', url_for('nodes', window='2h'), window == '2h'),
       ('6h', url_for('nodes', window='6h'), window == '6h'),
@@ -42,6 +49,8 @@
       {%- set sig_rssi = r['direct_rssi'] if use_direct else r['last_rssi'] -%}
       {%- set sig_snr = r['direct_snr'] if use_direct else r['last_snr'] -%}
       <tr data-seen="{{ r['last_seen_ts'] or '' }}"
+          data-q="{{ [r['long_name'] or '', r['short_name'] or '', r['node_id'], r['hw_model'] or '']|join(' ')|lower }}"
+          data-href="{{ url_for('node_view', node_id=r['node_id']) }}"
           data-name="{{ node_display(r['long_name'], r['short_name'], '')|lower }}"
           data-rssi="{{ sig_rssi if sig_rssi is not none else '' }}" data-rssi-grp="{{ 1 if sig_kind == 'relay' else 0 }}"
           data-snr="{{ sig_snr if sig_snr is not none else '' }}" data-snr-grp="{{ 1 if sig_kind == 'relay' else 0 }}"
@@ -167,6 +176,85 @@
         apply(key, dir);
       });
     });
+  })();
+
+  // Search: all words must occur in the long or short name, ID or hardware.
+  // The filter is also applied to the rows of the soft refresh before they
+  // are swapped in, so a refresh never shows the other nodes for a moment.
+  (function () {
+    var box = document.getElementById('nodesSearch');
+    var info = document.getElementById('nodesSearchInfo');
+    var table = document.getElementById('nodesTable');
+    if (!box || !table) return;
+    var KEY = 'mg-nodes-search';
+    var WINDOWS = ['2h', '6h', '1d', '1w', '1m'];
+    var WIN = {{ window|tojson }};
+    try { box.value = sessionStorage.getItem(KEY) || ''; } catch (e) {}
+    function esc(v) {
+      return String(v).replace(/[&<>"']/g, function (c) {
+        return {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c];
+      });
+    }
+    function terms() { return box.value.trim().toLowerCase().split(/\s+/).filter(Boolean); }
+    function filterRows(body) {
+      var t = terms();
+      var rows = Array.prototype.filter.call(body.rows, function (r) { return r.hasAttribute('data-seen'); });
+      var shown = 0;
+      rows.forEach(function (r) {
+        var q = r.getAttribute('data-q') || '';
+        var ok = t.every(function (w) { return q.indexOf(w) !== -1; });
+        r.hidden = !ok;
+        if (ok) shown++;
+      });
+      var old = body.querySelector('tr.mg-nomatch');
+      if (old) old.remove();
+      if (t.length && rows.length && !shown) {
+        var longer = WINDOWS.slice(WINDOWS.indexOf(WIN) + 1).map(function (w) {
+          return '<a href="?window=' + w + '">' + w + '</a>';
+        }).join(' · ');
+        var tr = document.createElement('tr');
+        tr.className = 'mg-nomatch';
+        tr.innerHTML = '<td colspan="10" class="empty-state"><i class="bi bi-search"></i>No node matching <b>' +
+          esc(box.value.trim()) + '</b> among the ' + rows.length + ' heard in ' + esc(WIN) + '.' +
+          (longer ? '<div class="mt-1">Longer window: ' + longer + '</div>' : '') + '</td>';
+        body.appendChild(tr);
+      }
+      return { shown: shown, all: rows.length, on: t.length > 0 };
+    }
+    function update() {
+      var r = filterRows(table.tBodies[0]);
+      info.innerHTML = r.on ? r.shown + ' of ' + r.all + ' · <a href="#" id="nodesSearchClear">show all</a>' : '';
+      var clr = document.getElementById('nodesSearchClear');
+      if (clr) clr.addEventListener('click', function (ev) { ev.preventDefault(); clear(); });
+    }
+    function clear() { box.value = ''; box.dispatchEvent(new Event('input')); }
+    box.addEventListener('input', function () {
+      try { sessionStorage.setItem(KEY, box.value); } catch (e) {}
+      update();
+    });
+    box.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Escape' && box.value) { ev.preventDefault(); clear(); }
+      else if (ev.key === 'Enter') {
+        ev.preventDefault();
+        var first = Array.prototype.find.call(table.tBodies[0].rows, function (r) { return r.hasAttribute('data-seen') && !r.hidden; });
+        if (first && terms().length) location.href = first.getAttribute('data-href');
+      }
+    });
+    document.addEventListener('keydown', function (ev) {
+      if (ev.key !== '/' || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+      var t = ev.target;
+      if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+      ev.preventDefault(); box.focus(); box.select();
+    });
+    // the soft refresh: sort first (the sort's own step), then filter
+    window.mgLivePrep = window.mgLivePrep || {};
+    var sortPrep = window.mgLivePrep.nodes;
+    window.mgLivePrep.nodes = function (body) {
+      if (typeof sortPrep === 'function') sortPrep(body);
+      filterRows(body);
+    };
+    window.addEventListener('mg-live-update', function (ev) { if (ev.detail && ev.detail.name === 'nodes') update(); });
+    update();
   })();
 </script>
 {% endblock %}

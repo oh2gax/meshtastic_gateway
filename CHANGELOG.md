@@ -9,6 +9,10 @@ User-facing notes are in `doc/whats_new.md` (shown in the What's new window).
 ## [2026-12-12]
 
 ### Added (late afternoon)
+- **Active Nodes search.** Box in the toolbar (`#nodesSearch`); rows carry `data-q` (long and short name, ID,
+  hardware) and are hidden when not all words match. Applied in `mgLivePrep.nodes` after the sort, so the soft
+  refresh swaps in rows that are already filtered; `N of M · show all`, no-match row with longer windows, Enter
+  opens the first match's node page, Esc clears, `/` focuses. Kept in sessionStorage (`mg-nodes-search`).
 - **Earlier / later node IDs of one device.** Firmware 2.8 derives the node number from the public key instead of
   the MAC, so an update makes a new node. `node_id_links()` pairs IDs with the same `macaddr` (not empty or all
   zeros) and the same long or short name (a shared default MAC alone is not enough); the one heard last is

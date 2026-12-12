@@ -28,6 +28,8 @@ main() {
   BRANCH="main"
   BACKUP_ROOT="${HOME}/meshtastic_backups"
   KEEP_BACKUPS=5
+  # telemetry.db (the telemetry graphs, up to some 100 MB) is left out of the
+  # backup on purpose: it is not touched by updates and would slow every update.
   local DB_FILES=(meshtastic_messages.db meshtastic_messages.db-wal meshtastic_messages.db-shm)
   local LOCAL_FILES=(api_keys.py local_config.py)
   local PY="${APP_DIR}/venv/bin/python3"

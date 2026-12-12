@@ -43,7 +43,7 @@
 \pagestyle{fancy}
 \fancyhf{}
 \fancyhead[L]{\small\itshape Meshtastic Gateway --- how to read and use the web page}
-\fancyhead[R]{\small\itshape User guide, version 1.11 --- December 2026}
+\fancyhead[R]{\small\itshape User guide, version 1.12 --- December 2026}
 \fancyfoot[C]{\small\thepage}
 \renewcommand{\headrulewidth}{0.3pt}
 \hypersetup{pdftitle={Meshtastic Gateway - User guide},pdfauthor={Otso Laakso, OH2GAX}}
@@ -69,7 +69,7 @@
 \begin{document}
 \thispagestyle{plain}
 \begin{center}
-{\small Meshtastic Gateway project \quad$\cdot$\quad User guide, version 1.11 \quad$\cdot$\quad 12 December 2026}\par\vspace{10pt}
+{\small Meshtastic Gateway project \quad$\cdot$\quad User guide, version 1.12 \quad$\cdot$\quad 12 December 2026}\par\vspace{10pt}
 {\LARGE\bfseries Meshtastic Gateway}\par\vspace{5pt}
 {\large\bfseries How to read and use the web page:\\ nodes, messages, the map, services and the gateway itself}\par\vspace{8pt}
 {\normalsize Otso Laakso (OH2GAX)}\par
@@ -82,6 +82,7 @@
 \item \textbf{see who is on the mesh} --- every node heard, how strong and how many hops away it is, where it is on a map, and the exact path to it with a traceroute (Sections~\ref{sec:nodes}, \ref{sec:map} and~\ref{sec:trace});
 \item \textbf{read and send messages} --- private direct messages with delivery marks, a chat view per node, and the public channels (Sections~\ref{sec:inbox}--\ref{sec:send});
 \item \textbf{answer questions from the field automatically} --- a node can send \cmd{wx EFHK}, \cmd{taf EFHK}, \cmd{cmd solar}, \cmd{cmd wspr} or \cmd{cmd trace} to the gateway and gets the weather, the solar conditions, the WSPR propagation or the route to itself back over the mesh (Section~\ref{sec:services});
+\item \textbf{follow batteries and sensors} --- line graphs of the battery, voltage, temperature, humidity and other values the nodes send, up to a year back (Section~\ref{sec:telemetry});
 \item \textbf{keep the gateway healthy} --- connection status, clean-up of nameless nodes and a raw packet view (Sections~\ref{sec:status}--\ref{sec:debug}).
 \end{itemize}
 Section~\ref{sec:mesh} explains Meshtastic as far as needed to read the page; Section~\ref{sec:pi} is for the person who runs the gateway, Section~\ref{sec:limits} lists what the page cannot tell and Section~\ref{sec:quick} is a one-page quick reference.}
@@ -196,7 +197,7 @@ Distance & How far the node's last position is from the gateway's own position, 
 
 \lead{Sorting.} Click a column heading --- \ui{Last seen}, \ui{Name}, \ui{RSSI}, \ui{SNR}, \ui{Hops} or \ui{Distance} --- to sort the list by it; click again to reverse the order. The heading shows $\blacktriangle$ or $\blacktriangledown$. Nodes without a value (no position, no name \dots) always come last, and when sorting by RSSI or SNR the grey relay values come after the nodes' own direct values. The page remembers the order, also when it refreshes itself; at first it is the newest first.
 
-The buttons at the end of a row are, from the left: the green \textbf{traceroute} button with its small \ui{$\blacktriangledown$} (Section~\ref{sec:trace}), the \textbf{map} button, which opens the Map zoomed to the node with its details open (grey when the node's position is not known), \ui{Chat} with that node and the \ui{Send} form addressed to it.
+The buttons at the end of a row are, from the left: the green \textbf{traceroute} button with its small \ui{$\blacktriangledown$} (Section~\ref{sec:trace}), the \textbf{map} button, which opens the Map zoomed to the node with its details open (grey when the node's position is not known), the \textbf{graph} button, which opens the node's telemetry graphs (Section~\ref{sec:telemetry}; grey when the node has sent no telemetry), \ui{Chat} with that node and the \ui{Send} form addressed to it.
 
 \infobox{Reading the list.}{Nodes with 0~hops and a good SNR are your direct neighbours: these are the ones that carry your messages into the mesh. A node that is heard only with 3--4~hops is far away or behind hills; DMs to it take longer and are more often marked \ackS{} (Section~\ref{sec:outbox}).}
 
@@ -386,18 +387,45 @@ When nobody has heard the beacon for an hour the reply is \cmd{No propagation}, 
 
 \lead{Remove specific node} removes one chosen node from the database and from the radio's node list, for example an old test node. The gateway's own node is never offered. A node that is still on the air comes back the next time it is heard.
 
+\lead{Telemetry storage} tells how much space the telemetry graphs take (the file \cmd{telemetry.db}), for how many nodes and values, the oldest value and, after a couple of days, how much the file grows in a year. \ui{Keep telemetry for} sets how long values are kept: 365~days by default, anything from 7 to 3650. Older values are removed automatically; after a shorter setting they are removed at once, in the background.
+
 \lead{Live node data} and \lead{Interface summary} show what the radio reports about itself (battery, channel utilisation, uptime \dots) in raw form.
 
 \section{Debug}\label{sec:debug}
-\fig{debug.jpg}{1.0}{The Debug terminal: the latest raw packets, filtered by type and node.}
+\fig{debug.jpg}{1.0}{The Debug page, tab \ui{Packets}: the latest raw packets, filtered by type and node.}
 
-The Debug page shows the raw packets the radio has passed to the gateway, newest first, as the Meshtastic library sees them. It keeps the last 300 packets in memory (they are not stored; a restart empties the list).
+The Debug page has two tabs: \ui{Packets}, described here, and \ui{Telemetry}, the graphs of Section~\ref{sec:telemetry}. The \ui{Packets} tab shows the raw packets the radio has passed to the gateway, newest first, as the Meshtastic library sees them. It keeps the last 300 packets in memory (they are not stored; a restart empties the list).
 \begin{itemize}[leftmargin=1.2em]
 \item \ui{Type}: all, text messages, positions or other packets (telemetry, node info, routing \dots).
 \item \ui{Node}: only the packets from one node. \ui{Last N}: how many are shown. \ui{Refresh}: every 1--10 seconds.
 \item \ui{Pause} stops the updating so you can read, \ui{Copy} copies the shown text, \ui{Clear} empties the list.
 \end{itemize}
 Useful fields: \cmd{rxRssi} and \cmd{rxSnr} (signal), \cmd{hopStart} and \cmd{hopLimit} (hops = their difference), \cmd{wantAck}, and \cmd{decoded.portnum}, which tells what kind of packet it is.
+
+\section{Telemetry graphs}\label{sec:telemetry}
+\fig{telemetry.jpg}{1.0}{Debug $\rightarrow$ \ui{Telemetry}: the nodes that send telemetry, and the last 7~days of \emph{Lake Base}, a solar-powered node with a weather sensor. The battery charges in the few hours of December daylight and runs down through the night.}
+
+Besides messages and positions, nodes send \emph{telemetry}: their own \emph{device} values --- battery level, voltage, how busy the channel is, how long they have been running --- every 30~minutes by default, and the values of any sensors fitted to them: temperature, humidity and air pressure, light, wind and rain, the voltage and current of solar panels and batteries (\emph{power}), or particulate matter and CO$_2$ (\emph{air quality}). The gateway stores every value it hears and draws them on the \ui{Telemetry} tab of the Debug page. The graph button on a row of Active Nodes opens the same view for that node.
+
+\lead{The node list} at the top shows every node that has sent telemetry: what kinds of data (\ui{Device}, \ui{Environment}, \ui{Power}, \ui{Air quality}, \ui{Radio stats}), its latest values, when it last reported and how many values are stored since when. A battery level of 101\,\% means the node runs on external power; the list says \ui{powered}. Click a node to see its graphs.
+
+\lead{The graphs.} Every measurement gets a line graph; values that belong together share one, for example \ui{Channel use} (channel utilisation and the node's own air time) or \ui{Particulate matter} (PM1.0, PM2.5 and PM10). Under each graph are the minimum, mean, maximum and last value of the period and the number of values ($n$). A gap in a line means that no telemetry was heard from the node for a while.
+\begin{itemize}[leftmargin=1.2em]
+\item \ui{24 h}, \ui{7 d}, \ui{30 d} and \ui{1 y} choose the period; the page remembers the choice.
+\item \textbf{Point} at a graph to read the exact values at that moment; a thin line marks the same moment in all graphs.
+\item \textbf{Drag} across a graph to zoom into that stretch of time; all graphs follow, and finer data is fetched. \textbf{Double-click} or \ui{Reset zoom} goes back.
+\item \ui{CSV} downloads the values of the period shown, for a spreadsheet or your own analysis.
+\end{itemize}
+
+\fig{telemetry_year.jpg}{1.0}{The same node over a year: 12-hour means with the minimum--maximum range as a shaded band. The battery only drops in the darkest weeks of December and January.}
+
+\lead{Long periods.} A graph shows every value as received as long as there are at most about 1\,500 of them --- a week, or a month at the usual 30-minute interval. Over a longer period the values are averaged over time buckets (for a year, 12~hours), and the lightly shaded band around the line shows the lowest and highest value in each bucket, so short peaks are not lost. The text above the graphs tells which it is.
+
+\lead{The gateway's own radio} also reports its statistics, marked \ui{Radio stats}: packets sent, received and received with errors, nodes online and known, duplicates and relaying, and the noise floor of the receiver. A slowly rising noise floor or many bad packets can point to interference near the gateway.
+
+\lead{Reading the graphs.} \emph{Channel utilisation} above about 25\,\% means a busy mesh, in which the firmware starts to hold back its own traffic. An \emph{uptime} line that drops to zero shows a restart of the node. A battery that falls a little every night and recovers every day is a healthy solar node; one that falls a little more every week needs a bigger panel or battery.
+
+\lead{Storage.} Telemetry is kept in its own database file, \cmd{telemetry.db}, next to the main database, for 365~days by default (the time is set on the Status page, Section~\ref{sec:status}). Each value takes about 25~bytes: with some twenty nodes reporting every 30~minutes that is around 40--90\,MB a year, a small part of a memory card.
 
 \section{What's new, Guides and About}\label{sec:whatsnew}
 \figpair{whatsnew.jpg}{guides.jpg}{fig:whatsnew}{}{The window opened with the sparkle button. Left: What's new. Right: Guides, where this guide is.}
@@ -423,7 +451,7 @@ This section is for the person who runs the gateway. The full installation is in
 
 \lead{Settings.} Two small files next to the program hold the settings of one installation; updates never touch them:
 \begin{itemize}[leftmargin=1.2em]
-\item \cmd{local\_config.py} (copy of \cmd{local\_config.py.example}): the radio's address \cmd{HOST}, the web port \cmd{WEB\_PORT} (8000), the database file and the WSPR Logger address;
+\item \cmd{local\_config.py} (copy of \cmd{local\_config.py.example}): the radio's address \cmd{HOST}, the web port \cmd{WEB\_PORT} (8000), the database files and the WSPR Logger address;
 \item \cmd{api\_keys.py} (copy of \cmd{api\_keys.py.example}): the CARTO key for the dark map.
 \end{itemize}
 
@@ -444,7 +472,7 @@ cd \textasciitilde/meshtastic\_gateway \&\& ./update.sh & Update to the newest v
 
 \lead{Updating.} \cmd{./update.sh} checks GitHub and does nothing if the gateway is already up to date. Otherwise it stops the service, backs up the database and the two settings files to \cmd{\textasciitilde/meshtastic\_backups/} (the last five backups are kept), installs the new version, checks the program file and starts the service again. If the new program file is broken, it goes back to the previous version by itself. \cmd{./update.sh --deps} also upgrades the Python libraries.
 
-\lead{The database} is the file \cmd{meshtastic\_messages.db} (with two helper files ending in \cmd{-wal} and \cmd{-shm}). It holds private messages and positions, so it is never put on GitHub; every installation starts with an empty one.
+\lead{The database} is the file \cmd{meshtastic\_messages.db} (with two helper files ending in \cmd{-wal} and \cmd{-shm}). It holds private messages and positions, so it is never put on GitHub; every installation starts with an empty one. The telemetry graphs have their own file, \cmd{telemetry.db} (Section~\ref{sec:telemetry}); it is not copied into the update backups, because updates do not touch it and it can be large. To keep a copy, stop the service and copy it by hand.
 
 \section{Limitations and good to know}\label{sec:limits}
 \begin{itemize}[leftmargin=1.2em]
@@ -482,6 +510,9 @@ test my path from the field & DM \cmd{cmd trace} to the gateway node \\
 turn a service off & \ui{Services} $\rightarrow$ the switch on its card; all at once: \ui{All services} \\
 remove an old node & \ui{Status} $\rightarrow$ \ui{Remove specific node} \\
 look at raw packets & \ui{Debug}; \ui{Pause} to read, \ui{Copy} to save \\
+see a node's battery and sensors & the graph button on its row in \ui{Active Nodes}, or \ui{Debug} $\rightarrow$ \ui{Telemetry} \\
+zoom into a graph & drag across it; double-click to zoom out \\
+keep telemetry longer or shorter & \ui{Status} $\rightarrow$ \ui{Keep telemetry for} \\
 see what changed & the sparkle button $\rightarrow$ \ui{What's new} \\
 see times in Finnish time & the \ui{UTC} button in the top bar $\rightarrow$ \ui{Local} \\
 update the gateway & on the Pi: \cmd{cd \textasciitilde/meshtastic\_gateway \&\& ./update.sh} \\

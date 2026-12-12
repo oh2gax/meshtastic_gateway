@@ -10,6 +10,9 @@ local_config.py
 meshtastic_messages.db
 meshtastic_messages.db-wal
 meshtastic_messages.db-shm
+telemetry.db
+telemetry.db-wal
+telemetry.db-shm
 *.db-journal
 
 # Python
@@ -24,3 +27,4 @@ doc/src/*.out
 doc/src/*.toc
 doc/src/user_guide.pdf
 doc/src/demo_guide.db*
+doc/src/demo_guide_telemetry.db*

@@ -90,6 +90,50 @@
   </div>
 </div>
 
+<div class="row g-3 mb-3" id="telemetry">
+  <div class="col-12">
+    <div class="card"><div class="card-body">
+      <div class="card-title-sm">Telemetry storage</div>
+      <div class="row g-3 align-items-start">
+        <div class="col-lg-7">
+          <dl class="row small mb-0">
+            <dt class="col-sm-4 fw-medium">Database</dt>
+            <dd class="col-sm-8 mono">{{ telem.path }}</dd>
+            <dt class="col-sm-4 fw-medium">Size</dt>
+            <dd class="col-sm-8 mono">{{ '%.1f'|format(telem.size_bytes / 1048576) }} MB
+              {% if telem.per_year_bytes %}<span class="dim">&middot; about {{ '%.0f'|format(telem.per_year_bytes / 1048576) }} MB per year at the current rate</span>{% endif %}</dd>
+            <dt class="col-sm-4 fw-medium">Contents</dt>
+            <dd class="col-sm-8">{{ telem.nodes }} node{{ '' if telem.nodes == 1 else 's' }}, {{ telem.series }} measurement series,
+              {{ '{:,}'.format(telem.points).replace(',', ' ') }} values</dd>
+            <dt class="col-sm-4 fw-medium">Oldest value</dt>
+            <dd class="col-sm-8 mono mb-0">{% if telem.first_ts %}{{ ui.ts(telem.first_ts, iso_utc(telem.first_ts)) }}{% else %}<span class="dim">—</span>{% endif %}</dd>
+          </dl>
+        </div>
+        <div class="col-lg-5">
+          <form method="post" action="{{ url_for('status_telemetry') }}" class="m-0">
+            <label class="form-label small fw-medium mb-1" for="retentionDays">Keep telemetry for</label>
+            <div class="d-flex gap-2 align-items-center flex-wrap">
+              <div class="input-group input-group-sm" style="max-width: 190px;">
+                <input type="number" class="form-control" id="retentionDays" name="retention_days"
+                       min="{{ retention_min }}" max="{{ retention_max }}" value="{{ telem.retention_days }}" required>
+                <span class="input-group-text">days</span>
+              </div>
+              <button class="btn btn-sm btn-outline-primary" type="submit"><i class="bi bi-check2"></i> Save</button>
+            </div>
+            <div class="form-text">Default 365. Older values are removed automatically ({{ retention_min }}–{{ retention_max }} days).
+              The graphs are on <a href="{{ url_for('debug_view', tab='telemetry') }}">Debug &rarr; Telemetry</a>.</div>
+            {% if telem_saved == 'bad' %}
+              <div class="alert alert-warning py-1 px-2 mt-2 mb-0 small">Please give a whole number of days.</div>
+            {% elif telem_saved %}
+              <div class="alert alert-success py-1 px-2 mt-2 mb-0 small">Saved: telemetry is kept for {{ telem_saved }} days. Older values are removed in the background.</div>
+            {% endif %}
+          </form>
+        </div>
+      </div>
+    </div></div>
+  </div>
+</div>
+
 <div class="row g-3">
   <div class="col-12">
     <div class="card"><div class="card-body">

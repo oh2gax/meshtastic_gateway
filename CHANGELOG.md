@@ -8,6 +8,29 @@ User-facing notes are in `doc/whats_new.md` (shown in the What's new window).
 
 ## [2026-12-12]
 
+### Added
+- **Telemetry graphs** (Debug → *Telemetry* tab). `TELEMETRY_APP` packets are parsed in `on_any_packet`
+  (`telemetry_extract`): device, environment, power, air quality, local stats, health and host metrics, by a
+  fixed metric registry (`_TM_DEF`, ids stored in the database: append only). Stored in a separate SQLite file
+  `telemetry.db` (`TELEMETRY_DB_PATH`, default next to `DB_PATH`, overridable in `local_config.py`):
+  `samples(node_num, metric, ts, value)` WITHOUT ROWID with PK (node_num, metric, ts) — one graph is one
+  primary-key range — and `series(node_num, metric, first_ts, last_ts, last_value, n)` for the node list.
+  Time = gateway receive time; duplicates of the same packet id within 10 min are ignored.
+- `/telemetry/nodes.json`, `/telemetry/data.json?node=&range=24h|7d|30d|1y` or `&from=&to=` (zoom),
+  `/telemetry/csv`. Up to `TELEMETRY_RAW_MAX_POINTS` (1500) rows per graph raw values; above that
+  mean/min/max per bucket (5 min … 7 d, about 800 points). Groups combine related metrics; gaps longer than
+  3× the typical interval break the line. Measured: a year of 30-min data for 16 nodes ≈ 42 MB, a 1-year
+  query ≈ 75 ms (desktop).
+- `static/telemetry.js` with uPlot 1.6.32 (CDN, loaded only on the Debug page): synced cursor and value
+  readout, drag to zoom all graphs (refetches finer data), double-click / *Reset zoom*, min–max band,
+  flat lines get a narrow scale, UTC/Local and theme aware, refresh every 60 s while the tab is open.
+- Retention: setting `telemetry_retention_days` (default 365, 7–3650) on the Status page (*Telemetry
+  storage* card with file size, values, oldest value, growth per year); `telemetry_prune()` per series every
+  6 h and right after a change.
+- Active Nodes: graph button per row (`/debug?tab=telemetry&node=…`), grey without telemetry.
+- Debug page split into *Packets* / *Telemetry* tabs (`?tab=telemetry`); packet polling pauses on the other tab.
+- `update.sh` does not back up `telemetry.db`; `.gitignore` lists it.
+
 ### Changed
 - **Soft auto-refresh** — the `Off / 10s / 30s / 60s` refresh no longer calls `location.reload()`. `base.html`
   fetches the page in the background (`fetch(location.href)`, `DOMParser`) and swaps only the elements marked
@@ -26,7 +49,7 @@ User-facing notes are in `doc/whats_new.md` (shown in the What's new window).
   (how to credit the project when building on it, and the GPLv3 obligations in short); new `CITATION.cff`
   (GitHub "Cite this repository").
 - About window: a *License* row with the copyright and GNU GPL v3 (was "MIT License").
-- User guide 1.11: auto-refresh and license note updated.
+- User guide 1.12: new *Telemetry graphs* section; auto-refresh and license note updated.
 
 ---
 

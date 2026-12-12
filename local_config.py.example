@@ -18,6 +18,10 @@ HOST = "192.168.1.197"
 # SQLite database file (created automatically on first start).
 # DB_PATH = "./meshtastic_messages.db"
 
+# Telemetry graphs (Debug -> Telemetry) have their own database file.
+# Empty / left out = telemetry.db next to DB_PATH.
+# TELEMETRY_DB_PATH = "./telemetry.db"
+
 # WSPR Logger used by the "cmd wspr" service (public JSON API).
 # WSPR_API_BASE = "https://wspr.oh2gax.org"
 # WSPR_TYPICAL_DAYS = 7

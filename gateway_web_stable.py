@@ -31,6 +31,8 @@ Folder layout (keep together):
   static/
 """
 
+import csv
+import io
 import json
 import math
 import os
@@ -46,7 +48,8 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional, List, Tuple
 
-from flask import Flask, request, redirect, url_for, render_template, jsonify, abort, send_from_directory
+from flask import (Flask, request, redirect, url_for, render_template, jsonify, abort, send_from_directory,
+                   Response)
 from meshtastic.tcp_interface import TCPInterface
 from pubsub import pub
 
@@ -82,18 +85,25 @@ WSPR_TYPICAL_DAYS = 7          # "typical day" window for the comparison (7, 14,
 WEB_HOST = "0.0.0.0"
 WEB_PORT = 8000
 
+# Telemetry graphs (Debug -> Telemetry) are stored in their own database.
+# Empty = "telemetry.db" next to DB_PATH.
+TELEMETRY_DB_PATH = ""
+
 # Optional per-machine overrides. Create local_config.py next to this script
 # (see local_config.py.example; it is gitignored) to set HOST / DB_PATH /
 # WEB_HOST / WEB_PORT without editing this file. That way update.sh can pull
 # new versions from GitHub without clashing with local edits.
 try:
     import local_config as _local_config  # type: ignore
-    for _k in ("HOST", "DB_PATH", "WEB_HOST", "WEB_PORT", "WSPR_API_BASE", "WSPR_TYPICAL_DAYS"):
+    for _k in ("HOST", "DB_PATH", "WEB_HOST", "WEB_PORT", "WSPR_API_BASE", "WSPR_TYPICAL_DAYS",
+               "TELEMETRY_DB_PATH"):
         if hasattr(_local_config, _k):
             globals()[_k] = getattr(_local_config, _k)
     print(f"[config] local_config.py loaded (HOST={HOST}, WEB_PORT={WEB_PORT})")
 except ImportError:
     pass
+if not TELEMETRY_DB_PATH:
+    TELEMETRY_DB_PATH = os.path.join(os.path.dirname(DB_PATH) or ".", "telemetry.db")
 
 DEFAULT_ACTIVE_WINDOW = "2h"   # 2h, 6h, 1d, 1w, 1m supported
 DEFAULT_CHAT_LIMIT = 20
@@ -2103,6 +2113,494 @@ def tr_text(view: Dict[str, Any]) -> str:
 # -------------------------
 # Meshtastic gateway thread
 # -------------------------
+# -------------------------
+# Telemetry (own database: telemetry.db)
+# -------------------------
+# Nodes send TELEMETRY_APP packets: device metrics (battery, voltage, channel
+# use, uptime) every 30 min by default, and environment / power / air quality
+# sensors when fitted. Every value is stored as one row
+#     samples(node_num, metric, ts, value)        -- WITHOUT ROWID, PK = (node_num, metric, ts)
+# so one graph is a single contiguous range read. series() keeps one summary
+# row per node and metric (first / last time, last value, number of rows) for
+# the node list. Rows older than the retention (Status page, default 365 days)
+# are removed by a background thread. The file sits next to the main database
+# and is not copied by update.sh's backup (it can grow to some 100 MB).
+TELEMETRY_RETENTION_KEY = "telemetry_retention_days"
+TELEMETRY_RETENTION_DEFAULT = 365
+TELEMETRY_RETENTION_MIN = 7
+TELEMETRY_RETENTION_MAX = 3650
+TELEMETRY_PRUNE_INTERVAL_SEC = 6 * 3600
+TELEMETRY_RAW_MAX_POINTS = 1500       # more rows than this in a graph -> averages per time bucket
+TELEMETRY_TARGET_POINTS = 800
+TELEMETRY_BUCKETS = (300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200, 86400, 172800, 604800)
+TELEMETRY_RANGES = {"24h": 86400, "7d": 7 * 86400, "30d": 30 * 86400, "1y": 365 * 86400}
+
+TELEMETRY_SECTIONS = {
+    "deviceMetrics": ("device", "Device"),
+    "environmentMetrics": ("environment", "Environment"),
+    "powerMetrics": ("power", "Power"),
+    "airQualityMetrics": ("air", "Air quality"),
+    "localStats": ("local", "Radio statistics"),
+    "healthMetrics": ("health", "Health"),
+    "hostMetrics": ("host", "Host"),
+}
+_KIB, _MIB, _GIB = 1.0 / 1024, 1.0 / (1024 * 1024), 1.0 / (1024 ** 3)
+
+# Metric registry. The numbers are stored in the database: never renumber or
+# reuse one, only append. Fields: (id, proto field, label, unit, chart group, scale)
+# -- values are stored as sent and multiplied by `scale` for display.
+_TM_DEF: Dict[str, List[Tuple[int, str, str, str, str, float]]] = {
+    "deviceMetrics": [
+        (1, "batteryLevel", "Battery", "%", "battery", 1),
+        (2, "voltage", "Voltage", "V", "voltage", 1),
+        (3, "channelUtilization", "Channel utilization", "%", "chan", 1),
+        (4, "airUtilTx", "Air time (TX)", "%", "chan", 1),
+        (5, "uptimeSeconds", "Uptime", "d", "uptime", 1 / 86400),
+    ],
+    "environmentMetrics": [
+        (20, "temperature", "Temperature", "°C", "temp", 1),
+        (21, "relativeHumidity", "Humidity", "%", "hum", 1),
+        (22, "barometricPressure", "Pressure", "hPa", "press", 1),
+        (23, "gasResistance", "Gas resistance", "MΩ", "gas", 1),
+        (24, "voltage", "Voltage", "V", "env_v", 1),
+        (25, "current", "Current", "mA", "env_i", 1),
+        (26, "iaq", "Air quality index (IAQ)", "", "iaq", 1),
+        (27, "distance", "Distance", "mm", "dist", 1),
+        (28, "lux", "Light", "lx", "light", 1),
+        (29, "whiteLux", "White light", "lx", "light", 1),
+        (30, "irLux", "Infrared light", "lx", "light", 1),
+        (31, "uvLux", "UV light", "lx", "light", 1),
+        (32, "windDirection", "Wind direction", "°", "wdir", 1),
+        (33, "windSpeed", "Wind speed", "m/s", "wind", 1),
+        (34, "weight", "Weight", "kg", "weight", 1),
+        (35, "windGust", "Wind gust", "m/s", "wind", 1),
+        (36, "windLull", "Wind lull", "m/s", "wind", 1),
+        (37, "radiation", "Radiation", "µR/h", "rad", 1),
+        (38, "rainfall1h", "Rain 1 h", "mm", "rain", 1),
+        (39, "rainfall24h", "Rain 24 h", "mm", "rain", 1),
+        (40, "soilMoisture", "Soil moisture", "%", "soil_m", 1),
+        (41, "soilTemperature", "Soil temperature", "°C", "soil_t", 1),
+    ],
+    "powerMetrics": [x for ch in range(1, 9) for x in (
+        (58 + 2 * ch, f"ch{ch}Voltage", f"Ch {ch} voltage", "V", "pwr_v", 1),
+        (59 + 2 * ch, f"ch{ch}Current", f"Ch {ch} current", "mA", "pwr_i", 1),
+    )],
+    "airQualityMetrics": [
+        (80, "pm10Standard", "PM1.0", "µg/m³", "pm_std", 1),
+        (81, "pm25Standard", "PM2.5", "µg/m³", "pm_std", 1),
+        (82, "pm100Standard", "PM10", "µg/m³", "pm_std", 1),
+        (83, "pm10Environmental", "PM1.0 (env.)", "µg/m³", "pm_env", 1),
+        (84, "pm25Environmental", "PM2.5 (env.)", "µg/m³", "pm_env", 1),
+        (85, "pm100Environmental", "PM10 (env.)", "µg/m³", "pm_env", 1),
+        (86, "particles03um", "> 0.3 µm", "/0.1 L", "particles", 1),
+        (87, "particles05um", "> 0.5 µm", "/0.1 L", "particles", 1),
+        (88, "particles10um", "> 1.0 µm", "/0.1 L", "particles", 1),
+        (89, "particles25um", "> 2.5 µm", "/0.1 L", "particles", 1),
+        (90, "particles50um", "> 5.0 µm", "/0.1 L", "particles", 1),
+        (91, "particles100um", "> 10 µm", "/0.1 L", "particles", 1),
+        (92, "co2", "CO₂", "ppm", "co2", 1),
+        (93, "co2Temperature", "CO₂ sensor temperature", "°C", "co2_t", 1),
+        (94, "co2Humidity", "CO₂ sensor humidity", "%", "co2_h", 1),
+        (95, "formFormaldehyde", "Formaldehyde", "ppb", "hcho", 1),
+        (96, "formHumidity", "HCHO sensor humidity", "%", "hcho_h", 1),
+        (97, "formTemperature", "HCHO sensor temperature", "°C", "hcho_t", 1),
+        (98, "pm40Standard", "PM4.0", "µg/m³", "pm_std", 1),
+        (99, "particles40um", "> 4.0 µm", "/0.1 L", "particles", 1),
+        (100, "pmTemperature", "PM sensor temperature", "°C", "pm_t", 1),
+        (101, "pmHumidity", "PM sensor humidity", "%", "pm_h", 1),
+        (102, "pmVocIdx", "VOC index", "", "voc", 1),
+        (103, "pmNoxIdx", "NOx index", "", "nox", 1),
+        (104, "particlesTps", "Typical particle size", "µm", "tps", 1),
+    ],
+    "localStats": [
+        (120, "uptimeSeconds", "Uptime", "d", "l_uptime", 1 / 86400),
+        (121, "channelUtilization", "Channel utilization", "%", "l_chan", 1),
+        (122, "airUtilTx", "Air time (TX)", "%", "l_chan", 1),
+        (123, "numPacketsTx", "Packets sent", "", "l_pkts", 1),
+        (124, "numPacketsRx", "Packets received", "", "l_pkts", 1),
+        (125, "numPacketsRxBad", "Bad packets received", "", "l_bad", 1),
+        (126, "numOnlineNodes", "Online nodes", "", "l_nodes", 1),
+        (127, "numTotalNodes", "Known nodes", "", "l_nodes", 1),
+        (128, "numRxDupe", "Duplicates received", "", "l_relay", 1),
+        (129, "numTxRelay", "Packets relayed", "", "l_relay", 1),
+        (130, "numTxRelayCanceled", "Relays cancelled", "", "l_relay", 1),
+        (131, "heapTotalBytes", "Heap total", "kB", "l_heap", _KIB),
+        (132, "heapFreeBytes", "Heap free", "kB", "l_heap", _KIB),
+        (133, "numTxDropped", "Packets dropped", "", "l_bad", 1),
+        (134, "noiseFloor", "Noise floor", "dBm", "l_noise", 1),
+    ],
+    "healthMetrics": [
+        (140, "heartBpm", "Heart rate", "bpm", "hr", 1),
+        (141, "spO2", "SpO₂", "%", "spo2", 1),
+        (142, "temperature", "Body temperature", "°C", "btemp", 1),
+    ],
+    "hostMetrics": [
+        (150, "uptimeSeconds", "Uptime", "d", "h_uptime", 1 / 86400),
+        (151, "freememBytes", "Free memory", "MB", "h_mem", _MIB),
+        (152, "diskfree1Bytes", "Free disk 1", "GB", "h_disk", _GIB),
+        (153, "diskfree2Bytes", "Free disk 2", "GB", "h_disk", _GIB),
+        (154, "diskfree3Bytes", "Free disk 3", "GB", "h_disk", _GIB),
+        (155, "load1", "Load 1 min", "", "h_load", 0.01),
+        (156, "load5", "Load 5 min", "", "h_load", 0.01),
+        (157, "load15", "Load 15 min", "", "h_load", 0.01),
+    ],
+}
+TELEMETRY_GROUP_TITLES = {
+    "chan": "Channel use", "l_chan": "Channel use", "light": "Light", "wind": "Wind",
+    "rain": "Rain", "pwr_v": "Power channels — voltage", "pwr_i": "Power channels — current",
+    "pm_std": "Particulate matter", "pm_env": "Particulate matter (environmental)",
+    "particles": "Particle counts", "l_pkts": "Packets", "l_bad": "Bad and dropped packets",
+    "l_nodes": "Nodes", "l_relay": "Duplicates and relaying", "l_heap": "Memory",
+    "h_disk": "Free disk", "h_load": "Load average",
+}
+# metric id -> dict(id, section, section_title, field, label, unit, group, scale)
+TELEMETRY_METRICS: Dict[int, Dict[str, Any]] = {}
+for _sec_key, _rows in _TM_DEF.items():
+    for (_mid, _field, _label, _unit, _group, _scale) in _rows:
+        assert _mid not in TELEMETRY_METRICS, _mid
+        TELEMETRY_METRICS[_mid] = {
+            "id": _mid, "section": TELEMETRY_SECTIONS[_sec_key][0],
+            "section_title": TELEMETRY_SECTIONS[_sec_key][1], "field": _field, "label": _label,
+            "unit": _unit, "group": _group, "scale": _scale,
+        }
+
+TELEM_LOCK = threading.Lock()
+_TELEM_SEEN: Dict[Tuple[int, int], float] = {}     # (from, packet id) -> time, against duplicates
+
+
+def node_num_from_id(node_id: Optional[str]) -> Optional[int]:
+    s = (node_id or "").strip()
+    if s.startswith("!"):
+        try:
+            return int(s[1:], 16)
+        except ValueError:
+            return None
+    return None
+
+
+def node_id_from_num(num: int) -> str:
+    return "!%08x" % (int(num) & 0xFFFFFFFF)
+
+
+def telemetry_connect(path: Optional[str] = None) -> sqlite3.Connection:
+    conn = sqlite3.connect(path or TELEMETRY_DB_PATH, check_same_thread=False)
+    conn.execute("PRAGMA journal_mode=WAL;")
+    conn.execute("PRAGMA synchronous=NORMAL;")
+    with TELEM_LOCK:
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS samples (
+                node_num INTEGER NOT NULL,
+                metric   INTEGER NOT NULL,
+                ts       INTEGER NOT NULL,
+                value    REAL,
+                PRIMARY KEY (node_num, metric, ts)
+            ) WITHOUT ROWID""")
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS series (
+                node_num   INTEGER NOT NULL,
+                metric     INTEGER NOT NULL,
+                first_ts   INTEGER,
+                last_ts    INTEGER,
+                last_value REAL,
+                n          INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (node_num, metric)
+            ) WITHOUT ROWID""")
+        conn.commit()
+    return conn
+
+
+def telemetry_extract(packet: Dict[str, Any]) -> Optional[Tuple[int, int, List[Tuple[int, float]]]]:
+    """(node_num, ts, [(metric, value)]) of a TELEMETRY_APP packet, or None."""
+    dec = packet.get("decoded")
+    if not isinstance(dec, dict) or dec.get("portnum") != "TELEMETRY_APP":
+        return None
+    tel = dec.get("telemetry")
+    if not isinstance(tel, dict):
+        return None
+    num = packet.get("from")
+    try:
+        num = int(num) if num is not None else node_num_from_id(packet.get("fromId"))
+    except (TypeError, ValueError):
+        num = node_num_from_id(packet.get("fromId"))
+    if num is None:
+        return None
+    try:
+        ts = int(packet.get("rxTime") or utc_ts())
+    except (TypeError, ValueError):
+        ts = utc_ts()
+    items: List[Tuple[int, float]] = []
+    for sec_key, rows in _TM_DEF.items():
+        sec = tel.get(sec_key)
+        if not isinstance(sec, dict):
+            continue
+        for (mid, field, _l, _u, _g, _s) in rows:
+            v = sec.get(field)
+            if isinstance(v, bool) or not isinstance(v, (int, float)):
+                continue
+            v = float(v)
+            if v != v or v in (float("inf"), float("-inf")):
+                continue
+            items.append((mid, v))
+    if not items:
+        return None
+    return int(num) & 0xFFFFFFFF, ts, items
+
+
+def telemetry_store(conn: sqlite3.Connection, node_num: int, ts: int,
+                    items: List[Tuple[int, float]]) -> None:
+    with TELEM_LOCK:
+        cur = conn.cursor()
+        cur.executemany("INSERT OR REPLACE INTO samples(node_num, metric, ts, value) VALUES (?, ?, ?, ?)",
+                        [(node_num, m, ts, v) for m, v in items])
+        cur.executemany("""
+            INSERT INTO series(node_num, metric, first_ts, last_ts, last_value, n) VALUES (?, ?, ?, ?, ?, 1)
+            ON CONFLICT(node_num, metric) DO UPDATE SET
+                first_ts = MIN(first_ts, excluded.first_ts),
+                n = n + 1,
+                last_value = CASE WHEN excluded.last_ts >= last_ts THEN excluded.last_value ELSE last_value END,
+                last_ts = MAX(last_ts, excluded.last_ts)
+        """, [(node_num, m, ts, ts, v) for m, v in items])
+        conn.commit()
+
+
+def telemetry_seen_before(packet: Dict[str, Any]) -> bool:
+    """The same packet (sender + id) within 10 minutes counts once."""
+    pid, frm = packet.get("id"), packet.get("from")
+    if not pid or frm is None:
+        return False
+    now = time.time()
+    key = (int(frm), int(pid))
+    with TELEM_LOCK:
+        if len(_TELEM_SEEN) > 2000:
+            for k in [k for k, t in _TELEM_SEEN.items() if now - t > 600]:
+                _TELEM_SEEN.pop(k, None)
+        if key in _TELEM_SEEN and now - _TELEM_SEEN[key] < 600:
+            return True
+        _TELEM_SEEN[key] = now
+    return False
+
+
+def telemetry_retention_days(conn: sqlite3.Connection) -> int:
+    try:
+        d = int(get_setting(conn, TELEMETRY_RETENTION_KEY, str(TELEMETRY_RETENTION_DEFAULT)))
+    except (TypeError, ValueError):
+        d = TELEMETRY_RETENTION_DEFAULT
+    return max(TELEMETRY_RETENTION_MIN, min(TELEMETRY_RETENTION_MAX, d))
+
+
+def telemetry_prune(conn: sqlite3.Connection, retention_days: int, now: Optional[int] = None) -> int:
+    """Delete samples older than the retention. Works one series at a time
+    (a primary-key range each), so the lock is never held for long."""
+    cutoff = int(now if now is not None else utc_ts()) - int(retention_days) * 86400
+    with TELEM_LOCK:
+        pairs = conn.execute("SELECT node_num, metric FROM series WHERE first_ts < ?", (cutoff,)).fetchall()
+    removed = 0
+    for node_num, metric in pairs:
+        with TELEM_LOCK:
+            cur = conn.cursor()
+            cur.execute("DELETE FROM samples WHERE node_num=? AND metric=? AND ts < ?", (node_num, metric, cutoff))
+            removed += cur.rowcount or 0
+            first, n = cur.execute("SELECT MIN(ts), COUNT(*) FROM samples WHERE node_num=? AND metric=?",
+                                   (node_num, metric)).fetchone()
+            if not n:
+                cur.execute("DELETE FROM series WHERE node_num=? AND metric=?", (node_num, metric))
+            else:
+                cur.execute("UPDATE series SET first_ts=?, n=? WHERE node_num=? AND metric=?",
+                            (first, n, node_num, metric))
+            conn.commit()
+    return removed
+
+
+def telemetry_node_nums(conn: sqlite3.Connection) -> set:
+    with TELEM_LOCK:
+        return {r[0] for r in conn.execute("SELECT DISTINCT node_num FROM series")}
+
+
+def telemetry_storage_info(conn: sqlite3.Connection, path: Optional[str] = None) -> Dict[str, Any]:
+    path = path or TELEMETRY_DB_PATH
+    size = 0
+    for p in (path, path + "-wal"):
+        try:
+            size += os.path.getsize(p)
+        except OSError:
+            pass
+    with TELEM_LOCK:
+        nodes, series, points, first = conn.execute(
+            "SELECT COUNT(DISTINCT node_num), COUNT(*), COALESCE(SUM(n), 0), MIN(first_ts) FROM series").fetchone()
+    info = {"path": os.path.abspath(path), "size_bytes": size, "nodes": nodes or 0, "series": series or 0,
+            "points": points or 0, "first_ts": first, "per_year_bytes": None}
+    if first:
+        age = utc_ts() - int(first)
+        if age >= 2 * 86400 and size:
+            info["per_year_bytes"] = int(size / age * 365 * 86400)
+    return info
+
+
+# Latest values shown in the node list: metric -> key
+_TELEMETRY_LIST_KEYS = {1: "battery", 2: "voltage", 20: "temperature", 21: "humidity", 22: "pressure"}
+
+
+def telemetry_nodes(conn: sqlite3.Connection, names: Dict[str, Tuple[Optional[str], Optional[str]]]) -> List[Dict[str, Any]]:
+    """Nodes that sent telemetry: sections, latest key values, first / last time."""
+    with TELEM_LOCK:
+        rows = conn.execute("SELECT node_num, metric, first_ts, last_ts, last_value, n FROM series").fetchall()
+    by: Dict[int, Dict[str, Any]] = {}
+    for num, mid, first, last, val, n in rows:
+        meta = TELEMETRY_METRICS.get(mid)
+        if not meta:
+            continue
+        d = by.setdefault(num, {"num": num, "sections": set(), "first_ts": first, "last_ts": last,
+                                "points": 0, "latest": {}})
+        d["sections"].add(meta["section"])
+        d["first_ts"] = min(d["first_ts"] or first, first or d["first_ts"])
+        d["last_ts"] = max(d["last_ts"] or 0, last or 0)
+        d["points"] += n or 0
+        if val is not None and mid in _TELEMETRY_LIST_KEYS:
+            d["latest"][_TELEMETRY_LIST_KEYS[mid]] = {"v": round(val * meta["scale"], 4), "ts": last}
+    order = [s for s, _t in TELEMETRY_SECTIONS.values()]
+    out = []
+    for num, d in by.items():
+        nid = node_id_from_num(num)
+        ln, sn = names.get(nid, (None, None))
+        lat = d["latest"]
+        out.append({
+            "id": nid, "name": node_display(ln, sn, nid), "short": sn or "",
+            "sections": sorted(d["sections"], key=order.index),
+            "first_ts": d["first_ts"], "last_ts": d["last_ts"], "points": d["points"],
+            **{k: lat.get(k) for k in _TELEMETRY_LIST_KEYS.values()},
+        })
+    out.sort(key=lambda x: -(x["last_ts"] or 0))
+    return out
+
+
+def _telemetry_bucket(span: int, max_rows: int) -> int:
+    if max_rows <= TELEMETRY_RAW_MAX_POINTS:
+        return 0
+    for b in TELEMETRY_BUCKETS:
+        if span / b <= TELEMETRY_TARGET_POINTS:
+            return b
+    return TELEMETRY_BUCKETS[-1]
+
+
+def _r(v: Optional[float]) -> Optional[float]:
+    return None if v is None else round(v, 4)
+
+
+def telemetry_query(conn: sqlite3.Connection, node_num: int, t0: int, t1: int) -> Dict[str, Any]:
+    """Graph data of one node between t0 and t1, grouped into charts.
+    Raw points when there are few; otherwise mean / min / max per time bucket."""
+    with TELEM_LOCK:
+        mids = [r[0] for r in conn.execute("SELECT metric FROM series WHERE node_num=? ORDER BY metric",
+                                           (node_num,)) if r[0] in TELEMETRY_METRICS]
+        counts = {m: conn.execute("SELECT COUNT(*) FROM samples WHERE node_num=? AND metric=? AND ts BETWEEN ? AND ?",
+                                  (node_num, m, t0, t1)).fetchone()[0] for m in mids}
+    bucket = _telemetry_bucket(max(1, t1 - t0), max(counts.values()) if counts else 0)
+    groups: Dict[str, Dict[str, Any]] = {}
+    for m in mids:
+        if not counts.get(m):
+            continue
+        meta = TELEMETRY_METRICS[m]
+        sc = meta["scale"]
+        with TELEM_LOCK:
+            if bucket:
+                pts = conn.execute(f"""
+                    SELECT (ts / {bucket}) * {bucket} + {bucket // 2}, AVG(value), MIN(value), MAX(value)
+                    FROM samples WHERE node_num=? AND metric=? AND ts BETWEEN ? AND ?
+                    GROUP BY ts / {bucket} ORDER BY 1""", (node_num, m, t0, t1)).fetchall()
+            else:
+                pts = [(t, v, None, None) for t, v in conn.execute(
+                    "SELECT ts, value FROM samples WHERE node_num=? AND metric=? AND ts BETWEEN ? AND ? ORDER BY ts",
+                    (node_num, m, t0, t1))]
+            mn, mean, mx, n = conn.execute(
+                "SELECT MIN(value), AVG(value), MAX(value), COUNT(*) FROM samples "
+                "WHERE node_num=? AND metric=? AND ts BETWEEN ? AND ?", (node_num, m, t0, t1)).fetchone()
+            last = conn.execute("SELECT ts, value FROM samples WHERE node_num=? AND metric=? AND ts BETWEEN ? AND ? "
+                                "ORDER BY ts DESC LIMIT 1", (node_num, m, t0, t1)).fetchone()
+        g = groups.setdefault(meta["group"], {
+            "key": meta["group"], "title": TELEMETRY_GROUP_TITLES.get(meta["group"], meta["label"]),
+            "unit": meta["unit"], "section": meta["section"], "section_title": meta["section_title"],
+            "order": m, "series": []})
+        g["series"].append({
+            "metric": m, "label": meta["label"],
+            "pts": {int(t): (v * sc, (lo * sc if lo is not None else None), (hi * sc if hi is not None else None))
+                    for t, v, lo, hi in pts if v is not None},
+            "stats": {"min": _r(mn * sc) if mn is not None else None,
+                      "mean": _r(mean * sc) if mean is not None else None,
+                      "max": _r(mx * sc) if mx is not None else None,
+                      "last": _r(last[1] * sc) if last and last[1] is not None else None,
+                      "last_ts": last[0] if last else None, "n": n},
+        })
+    out_groups = []
+    for g in sorted(groups.values(), key=lambda g: g["order"]):
+        xs = sorted({t for s in g["series"] for t in s["pts"]})
+        # Break the line where data is missing: a gap clearly longer than usual.
+        diffs = sorted(b - a for a, b in zip(xs, xs[1:]))
+        typical = diffs[len(diffs) // 2] if diffs else 0
+        gap = max(3 * typical, int(2.5 * bucket), 600)
+        x_out: List[int] = []
+        gaps_at = set()
+        for i, t in enumerate(xs):
+            if i and t - xs[i - 1] > gap:
+                x_out.append(xs[i - 1] + 1)
+                gaps_at.add(xs[i - 1] + 1)
+            x_out.append(t)
+        series_out = []
+        for s in g["series"]:
+            p = s["pts"]
+            y = [None if t in gaps_at or t not in p else _r(p[t][0]) for t in x_out]
+            ser = {"metric": s["metric"], "label": s["label"], "y": y, "stats": s["stats"]}
+            if bucket:
+                ser["lo"] = [None if t in gaps_at or t not in p else _r(p[t][1]) for t in x_out]
+                ser["hi"] = [None if t in gaps_at or t not in p else _r(p[t][2]) for t in x_out]
+            series_out.append(ser)
+        out_groups.append({**{k: g[k] for k in ("key", "title", "unit", "section", "section_title")},
+                           "x": x_out, "series": series_out})
+    return {"node": node_id_from_num(node_num), "t0": t0, "t1": t1, "bucket": bucket, "groups": out_groups}
+
+
+def telemetry_csv_rows(conn: sqlite3.Connection, node_num: int, t0: int, t1: int) -> Tuple[List[str], List[List[Any]]]:
+    """All stored values of one node in [t0, t1], one row per time."""
+    with TELEM_LOCK:
+        mids = [r[0] for r in conn.execute("SELECT metric FROM series WHERE node_num=? ORDER BY metric",
+                                           (node_num,)) if r[0] in TELEMETRY_METRICS]
+        rows = conn.execute("SELECT ts, metric, value FROM samples WHERE node_num=? AND ts BETWEEN ? AND ? "
+                            "ORDER BY ts", (node_num, t0, t1)).fetchall()
+    used = [m for m in mids if any(r[1] == m for r in rows)]
+    col = {m: i for i, m in enumerate(used)}
+    head = ["time_utc", "unix_time"] + [
+        TELEMETRY_METRICS[m]["label"] + (f" ({TELEMETRY_METRICS[m]['unit']})" if TELEMETRY_METRICS[m]["unit"] else "")
+        for m in used]
+    out: List[List[Any]] = []
+    cur_ts, line = None, None
+    for ts, m, v in rows:
+        if m not in col:
+            continue
+        if ts != cur_ts:
+            line = [iso_utc(ts).replace(" UTC", ""), ts] + [""] * len(used)
+            out.append(line)
+            cur_ts = ts
+        line[2 + col[m]] = "" if v is None else round(v * TELEMETRY_METRICS[m]["scale"], 6)
+    return head, out
+
+
+def _telemetry_prune_loop() -> None:
+    time.sleep(120)
+    while True:
+        try:
+            n = telemetry_prune(TELEM_CONN, telemetry_retention_days(DB_CONN))
+            if n:
+                print(f"[TELEMETRY] removed {n} rows older than the retention")
+        except Exception as e:
+            print(f"[TELEMETRY] prune error: {e}")
+        time.sleep(TELEMETRY_PRUNE_INTERVAL_SEC)
+
+
+def start_telemetry_prune_thread() -> threading.Thread:
+    th = threading.Thread(target=_telemetry_prune_loop, name="telemetry-prune", daemon=True)
+    th.start()
+    return th
+
+
 class Gateway:
     def __init__(self, host: str, conn: sqlite3.Connection):
         self.my_id = None
@@ -2303,6 +2801,15 @@ class Gateway:
                     self._handle_traceroute_packet(packet)
                 except Exception as e:
                     print(f"[GW] traceroute packet error: {e}")
+
+            # Telemetry (battery, sensors ...) -> telemetry.db for the graphs
+            if isinstance(dec_tr, dict) and dec_tr.get("portnum") == "TELEMETRY_APP":
+                try:
+                    tm = telemetry_extract(packet)
+                    if tm and not telemetry_seen_before(packet):
+                        telemetry_store(TELEM_CONN, *tm)
+                except Exception as e:
+                    print(f"[GW] telemetry error: {e}")
 
             # Robust text logging: some setups don't emit meshtastic.receive.text
             decoded = packet.get("decoded")
@@ -2902,6 +3409,7 @@ app = Flask(__name__, template_folder="templates", static_folder="static")
 
 DB_CONN = db_connect()
 init_db(DB_CONN)
+TELEM_CONN = telemetry_connect()
 
 gateway = Gateway(HOST, DB_CONN)
 
@@ -3191,9 +3699,13 @@ def nodes():
         hop_default = int(get_setting(DB_CONN, TRACEROUTE_HOPS_KEY, str(TRACEROUTE_DEFAULT_HOPS)))
     except Exception:
         hop_default = TRACEROUTE_DEFAULT_HOPS
+    try:
+        telem_ids = {node_id_from_num(n) for n in telemetry_node_nums(TELEM_CONN)}
+    except Exception:
+        telem_ids = set()
     return render_template("nodes.html", host=HOST, extra_head="", rows=rows, window=window,
                            hop_default=hop_default, my_id=(gateway.my_id or ""),
-                           own_pos_known=own is not None)
+                           own_pos_known=own is not None, telem_ids=telem_ids)
 
 @app.get("/chat", endpoint="chat_index")
 def chat_index():
@@ -3510,12 +4022,75 @@ def services_toggle():
 @app.get("/debug")
 def debug_view():
     debug_nodes = list_debug_nodes(DB_CONN, limit=200)
+    tab = "telemetry" if request.args.get("tab") == "telemetry" else "packets"
     return render_template(
         "debug.html", host=HOST, extra_head="",
         debug_nodes=debug_nodes,
         default_n=DEBUG_SHOW_DEFAULT,
         maxn=DEBUG_BUFFER_MAX,
+        tab=tab, telem_node=(request.args.get("node") or "").strip(),
+        my_id=(gateway.my_id or ""),
     )
+
+
+def _node_names() -> Dict[str, Tuple[Optional[str], Optional[str]]]:
+    with DB_LOCK:
+        cur = DB_CONN.cursor()
+        cur.execute("SELECT node_id, long_name, short_name FROM nodes")
+        return {r[0]: (r[1], r[2]) for r in cur.fetchall()}
+
+
+def _telemetry_window() -> Tuple[Optional[int], int, int]:
+    """(node_num, t0, t1) from ?node= and ?range= (24h/7d/30d/1y) or ?from=&to= (zoom)."""
+    num = node_num_from_id(request.args.get("node"))
+    now = utc_ts()
+    try:
+        t1 = int(request.args.get("to") or now)
+        t0 = int(request.args.get("from") or 0)
+    except ValueError:
+        t0, t1 = 0, now
+    if not t0:
+        t0 = t1 - TELEMETRY_RANGES.get(request.args.get("range") or "7d", TELEMETRY_RANGES["7d"])
+    if t1 - t0 < 600:                      # zoomed in very far: at least 10 minutes
+        mid = (t0 + t1) // 2
+        t0, t1 = mid - 300, mid + 300
+    return num, t0, t1
+
+
+@app.get("/telemetry/nodes.json")
+def telemetry_nodes_json():
+    try:
+        nodes_ = telemetry_nodes(TELEM_CONN, _node_names())
+    except Exception as e:
+        return jsonify({"nodes": [], "error": str(e)})
+    return jsonify({"nodes": nodes_, "my_id": gateway.my_id or ""})
+
+
+@app.get("/telemetry/data.json")
+def telemetry_data_json():
+    num, t0, t1 = _telemetry_window()
+    if num is None:
+        return jsonify({"error": "unknown node"}), 400
+    data = telemetry_query(TELEM_CONN, num, t0, t1)
+    ln, sn = _node_names().get(data["node"], (None, None))
+    data["name"] = node_display(ln, sn, data["node"])
+    return jsonify(data)
+
+
+@app.get("/telemetry/csv")
+def telemetry_csv():
+    num, t0, t1 = _telemetry_window()
+    if num is None:
+        abort(400)
+    head, rows = telemetry_csv_rows(TELEM_CONN, num, t0, t1)
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(head)
+    w.writerows(rows)
+    fname = "telemetry_%s_%s.csv" % (node_id_from_num(num).lstrip("!"),
+                                     datetime.fromtimestamp(t1, timezone.utc).strftime("%Y%m%d"))
+    return Response(buf.getvalue(), mimetype="text/csv",
+                    headers={"Content-Disposition": f'attachment; filename="{fname}"'})
 
 
 @app.get("/debug/data")
@@ -3623,6 +4198,14 @@ def status_view():
     except Exception:
         all_nodes = []
 
+    # Telemetry storage (Debug -> Telemetry)
+    try:
+        telem = telemetry_storage_info(TELEM_CONN)
+    except Exception:
+        telem = {"path": TELEMETRY_DB_PATH, "size_bytes": 0, "nodes": 0, "series": 0, "points": 0,
+                 "first_ts": None, "per_year_bytes": None}
+    telem["retention_days"] = telemetry_retention_days(DB_CONN)
+
     return render_template(
         "status.html", host=HOST, extra_head="",
         connected=connected, local=local,
@@ -3633,7 +4216,23 @@ def status_view():
         all_nodes=all_nodes,
         my_id=(gateway.my_id or ""),
         unknown_auto_age_hours=UNKNOWN_NODE_AUTO_CLEAN_AGE_SEC // 3600,
+        telem=telem, telem_saved=request.args.get("telem_saved"),
+        retention_min=TELEMETRY_RETENTION_MIN, retention_max=TELEMETRY_RETENTION_MAX,
     )
+
+
+@app.post("/status/telemetry", endpoint="status_telemetry")
+def status_telemetry():
+    try:
+        days = int(request.form.get("retention_days", ""))
+    except ValueError:
+        return redirect(url_for("status_view", telem_saved="bad") + "#telemetry")
+    days = max(TELEMETRY_RETENTION_MIN, min(TELEMETRY_RETENTION_MAX, days))
+    set_setting(DB_CONN, TELEMETRY_RETENTION_KEY, str(days))
+    # Shorter retention: remove the old rows now, in the background.
+    threading.Thread(target=lambda: telemetry_prune(TELEM_CONN, days), name="telemetry-prune-now",
+                     daemon=True).start()
+    return redirect(url_for("status_view", telem_saved=str(days)) + "#telemetry")
 
 
 @app.post("/status/remove_unknown", endpoint="status_remove_unknown")
@@ -3717,6 +4316,7 @@ def start_gateway_thread() -> threading.Thread:
 if __name__ == "__main__":
     gw_thread = start_gateway_thread()
     cleanup_thread = start_unknown_cleanup_thread()
+    telemetry_prune_thread = start_telemetry_prune_thread()
     try:
         app.run(host=WEB_HOST, port=WEB_PORT, debug=False, use_reloader=False, threaded=True)
     finally:

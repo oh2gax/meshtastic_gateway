@@ -31,12 +31,12 @@ import sys
 import threading
 import time
 import types
-from datetime import datetime, timezone
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
 IMG = os.path.join(HERE, "guide_img")
 DEMO_DB = os.path.join(HERE, "demo_guide.db")
+DEMO_TELEM = os.path.join(HERE, "demo_guide_telemetry.db")
 PORT = 8799
 
 NOW = int(time.time())
@@ -121,6 +121,140 @@ def car_track():
         lon = a[1] + (b[1] - a[1]) * f
         pts.append((round(lat, 5), round(lon, 5), 63 - 2 * i))
     return pts
+
+
+def build_demo_telemetry(g) -> None:
+    """A year of invented telemetry, every 30 minutes, written straight into the
+    demo telemetry database: a solar node with a weather sensor (Lake Base), a
+    solar panel on power channels (Island Solar), mains-powered routers, handhelds
+    that are charged now and then, an air-quality node (City Roof) and the
+    gateway's own radio statistics."""
+    import math
+    import random
+    rnd = random.Random(7)
+    conn = g.TELEM_CONN
+    step = 1800
+    rows = []
+
+    def daylight(ts):              # 0..1, rough Helsinki sun (solar noon 10:20 UTC)
+        doy = time.gmtime(ts).tm_yday
+        daylen = 12 + 6.3 * math.cos(2 * math.pi * (doy - 172) / 365)
+        h = (ts % 86400) / 3600 - (10.33 - daylen / 2)
+        return max(0.0, math.sin(math.pi * h / daylen)) if 0 < h < daylen else 0.0
+
+    def season(ts):                # mean temperature of the day of year
+        doy = time.gmtime(ts).tm_yday
+        return 5.5 + 11.5 * math.cos(2 * math.pi * (doy - 200) / 365)
+
+    def series(nid, days, last_min, fn, gaps=()):
+        num = int(nid[1:], 16)
+        t_end = ago(last_min) - rnd.randint(0, 600)
+        t = t_end - days * 86400
+        st = {}
+        while t <= t_end:
+            if not any(a <= t <= b for a, b in gaps):
+                for m, v in fn(t, st):
+                    if v is not None:
+                        rows.append((num, m, t, round(float(v), 4)))
+            t += step + rnd.randint(-40, 40)
+
+    def weather(ts, st):
+        st["syn"] = 0.97 * st.get("syn", 0.0) + rnd.gauss(0, 0.45)
+        st["p"] = st.get("p", 0.0) * 0.985 + rnd.gauss(0, 0.9)
+        temp = season(ts) + st["syn"] + (1 + 4 * min(1, (season(ts) + 6) / 24)) * (daylight(ts) - 0.3)
+        hum = max(35, min(100, 88 - 2.6 * (temp - season(ts)) - 8 * max(0, season(ts)) / 17 + rnd.gauss(0, 1.5)))
+        press = 1012 + 9 * math.sin(ts / 86400 / 5.3 * 2 * math.pi) + 5 * math.sin(ts / 86400 / 2.9 * 2 * math.pi) + st["p"]
+        return temp, hum, press
+
+    def solar_batt(ts, st, gain):
+        use = 0.36 if st.get("soc", 80.0) > 50 else 0.24      # power saving when low
+        soc = st.get("soc", 80.0) + gain * daylight(ts) - use + rnd.gauss(0, 0.15)
+        st["soc"] = max(8.0, min(100.0, soc))
+        return st["soc"], 3.55 + 0.6 * st["soc"] / 100 + rnd.gauss(0, 0.006)
+
+    def chan(ts, base):
+        h = (ts % 86400) / 3600
+        cu = base + 6 * math.exp(-((h - 16.5) ** 2) / 8) + abs(rnd.gauss(0, 1.6))
+        return cu, cu * 0.12 + abs(rnd.gauss(0, 0.25))
+
+    def uptime(ts, st):
+        if "boot" not in st or rnd.random() < 1 / (24 * 2 * 25):
+            st["boot"] = ts - rnd.randint(0, 3600)
+        return ts - st["boot"]
+
+    def lake(ts, st):
+        temp, hum, press = weather(ts, st)
+        soc, volt = solar_batt(ts, st, 2.0 + 1.2 * (season(ts) + 6) / 23)
+        cu, air = chan(ts, 6)
+        return [(1, round(soc)), (2, volt), (3, cu), (4, air), (5, uptime(ts, st)),
+                (20, temp), (21, hum), (22, press)]
+
+    def island(ts, st):
+        soc, volt = solar_batt(ts, st, 2.2)
+        dl = daylight(ts) * (0.55 + 0.45 * rnd.random())
+        cu, air = chan(ts, 4)
+        return [(1, round(soc)), (2, volt), (3, cu), (4, air), (5, uptime(ts, st)),
+                (60, 6.4 * dl + (0.02 if dl else 0)), (61, 140 * dl), (62, volt + 0.05), (63, 38 + rnd.gauss(0, 2))]
+
+    def mains(base):
+        def f(ts, st):
+            cu, air = chan(ts, base)
+            return [(1, 101), (2, 4.19 + rnd.gauss(0, 0.004)), (3, cu), (4, air), (5, uptime(ts, st))]
+        return f
+
+    def handheld(period_h):
+        def f(ts, st):
+            b = st.get("b", 100.0) - 80.0 / (period_h * 2) + rnd.gauss(0, 0.2)
+            if b < 18 or (b < 45 and rnd.random() < 0.01):
+                b = 100.0
+            st["b"] = b
+            cu, air = chan(ts, 7)
+            return [(1, round(b)), (2, 3.4 + 0.8 * b / 100 + rnd.gauss(0, 0.01)), (3, cu), (4, air),
+                    (5, uptime(ts, st))]
+        return f
+
+    def city(ts, st):
+        h = (ts % 86400) / 3600 + 2
+        rush = 7 * math.exp(-((h - 8.5) ** 2) / 2) + 6 * math.exp(-((h - 17) ** 2) / 3)
+        st["pm"] = 0.9 * st.get("pm", 6.0) + 0.1 * (6 + rush) + rnd.gauss(0, 0.6)
+        pm25 = max(1, st["pm"])
+        cu, air = chan(ts, 9)
+        return [(1, 101), (2, 4.2), (3, cu), (4, air), (5, uptime(ts, st)),
+                (80, pm25 * 0.7), (81, pm25), (82, pm25 * 1.35 + abs(rnd.gauss(0, 1)))]
+
+    def gateway(ts, st):
+        cu, air = chan(ts, 7)
+        if "rx" not in st or rnd.random() < 1 / (48 * 30):
+            st["rx"], st["tx"], st["bad"] = 0, 0, 0
+        st["rx"] += rnd.randint(20, 60)
+        st["tx"] += rnd.randint(3, 12)
+        st["bad"] += rnd.randint(0, 3)
+        h = (ts % 86400) / 3600
+        days = (ts - (NOW - 365 * 86400)) / 86400
+        return [(1, 101), (2, 4.2), (3, cu), (4, air), (5, uptime(ts, st)),
+                (121, cu), (122, air), (123, st["tx"]), (124, st["rx"]), (125, st["bad"]),
+                (126, round(9 + 3 * math.sin((h - 4) / 24 * 2 * math.pi) + rnd.gauss(0, 1))),
+                (127, round(150 + days * 0.23)),
+                (134, -104 + 3 * math.exp(-((h - 15) ** 2) / 10) + rnd.gauss(0, 0.8))]
+
+    series("!5e10a004", 365, 35, lake)
+    series("!5e10a006", 365, 70, island)
+    series("!5e10a002", 365, 9, mains(5))
+    series("!5e10a001", 365, 6, mains(6))
+    series("!5e10a005", 60, 48, city)
+    series("!5e10a003", 200, 12, handheld(40), gaps=[(ago(60 * 70), ago(60 * 40))])
+    series("!a1b2c3d2", 45, 2, handheld(30))
+    series(GW, 365, 1, gateway)
+    with g.TELEM_LOCK:
+        conn.executemany("INSERT OR REPLACE INTO samples(node_num, metric, ts, value) VALUES (?, ?, ?, ?)", rows)
+        conn.execute("DELETE FROM series")
+        conn.execute("""
+            INSERT INTO series(node_num, metric, first_ts, last_ts, last_value, n)
+            SELECT s.node_num, s.metric, MIN(s.ts), MAX(s.ts),
+                   (SELECT value FROM samples x WHERE x.node_num = s.node_num AND x.metric = s.metric
+                    ORDER BY ts DESC LIMIT 1), COUNT(*)
+            FROM samples s GROUP BY s.node_num, s.metric""")
+        conn.commit()
 
 
 def build_demo(g) -> None:
@@ -250,15 +384,17 @@ class FakeIface:
 # Server + browser
 # ---------------------------------------------------------------------------
 def start_app():
-    for f in (DEMO_DB, DEMO_DB + "-wal", DEMO_DB + "-shm"):
+    for f in (DEMO_DB, DEMO_DB + "-wal", DEMO_DB + "-shm", DEMO_TELEM, DEMO_TELEM + "-wal", DEMO_TELEM + "-shm"):
         if os.path.exists(f):
             os.remove(f)
-    # Point the gateway at the demo database (never the real one) before importing it.
-    sys.modules["local_config"] = types.SimpleNamespace(DB_PATH=DEMO_DB, WEB_PORT=PORT)
+    # Point the gateway at the demo databases (never the real ones) before importing it.
+    sys.modules["local_config"] = types.SimpleNamespace(DB_PATH=DEMO_DB, TELEMETRY_DB_PATH=DEMO_TELEM,
+                                                        WEB_PORT=PORT)
     sys.path.insert(0, ROOT)
     import gateway_web_stable as g          # noqa: E402
-    assert os.path.abspath(g.DB_PATH) == DEMO_DB
+    assert os.path.abspath(g.DB_PATH) == DEMO_DB and os.path.abspath(g.TELEMETRY_DB_PATH) == DEMO_TELEM
     build_demo(g)
+    build_demo_telemetry(g)
     g.gateway.my_id = GW
     g.gateway.iface = FakeIface()
     th = threading.Thread(target=lambda: g.app.run(host="127.0.0.1", port=PORT, use_reloader=False,
@@ -373,6 +509,24 @@ async def shoot(chrome: str | None, assets: str | None) -> None:
         await pg.wait_for_timeout(800)
         await snap(pg, "map_trace", full=False)
 
+        # Telemetry graphs of Lake Base: 7 days, then a year with the cursor on a winter day
+        await pg.set_viewport_size({"width": 1440, "height": 1500})
+        await pg.evaluate("localStorage.setItem('mg-telem-range', '7d')")
+        await pg.goto(base + "/debug?tab=telemetry&node=!5e10a004")
+        await pg.wait_for_timeout(2000)
+        bottom = await pg.evaluate("document.querySelectorAll('#tmCharts > div')[3].getBoundingClientRect().bottom")
+        await snap(pg, "telemetry", clip={"x": 0, "y": 64, "width": 1440, "height": bottom + 14 - 64})
+        await pg.click("#tmRange [data-range='1y']")
+        await pg.wait_for_timeout(1800)
+        top = await pg.evaluate("document.getElementById('tmMain').getBoundingClientRect().top")
+        box = await pg.eval_on_selector("#tmPlot0 .u-over", "e => { const r = e.getBoundingClientRect(); return {x: r.x, y: r.y, w: r.width, h: r.height}; }")
+        await pg.mouse.move(box["x"] + box["w"] * 0.08, box["y"] + box["h"] * 0.5)
+        await pg.wait_for_timeout(400)
+        bottom = await pg.evaluate("document.querySelectorAll('#tmCharts > div')[1].getBoundingClientRect().bottom")
+        await snap(pg, "telemetry_year", clip={"x": 0, "y": top - 8, "width": 1440, "height": bottom + 14 - top + 8})
+        await pg.evaluate("localStorage.setItem('mg-telem-range', '7d')")
+        await pg.set_viewport_size({"width": 1440, "height": 900})
+
         # Active Nodes: the traceroute button with its hop-limit menu open
         await pg.set_viewport_size({"width": 1440, "height": 700})
         await pg.goto(base + "/nodes?window=1d")
@@ -424,7 +578,7 @@ def main():
     start_app()
     print("Screenshots ->", IMG)
     asyncio.run(shoot(a.chrome, a.assets))
-    for f in (DEMO_DB, DEMO_DB + "-wal", DEMO_DB + "-shm"):
+    for f in (DEMO_DB, DEMO_DB + "-wal", DEMO_DB + "-shm", DEMO_TELEM, DEMO_TELEM + "-wal", DEMO_TELEM + "-shm"):
         try:
             os.remove(f)
         except OSError:

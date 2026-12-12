@@ -55,12 +55,12 @@ The gateway performs lightweight schema migrations automatically on startup, so 
 
 - **Inbox** — received direct messages on a single compact line per row (name + id + per-message *Hops* + *Chat* / *Reply* links), with unread highlighting and per-message *Mark read* / *Delete* buttons (see *New message notifications* below).
 - **Outbox** — sent direct messages on a single compact line per row, with an *Ack* column per outgoing message (`Y` / `S` / `…` / `—`) and optional auto-refresh (default 10 s). Next to a `Y` the number of hops the acknowledgement travelled back is shown (`Y 2 hops`), with the signal of its last hop on hover.
-- **Active Nodes** — list of heard nodes with selectable time windows, including a *Pos* indicator (`Y` if a position is known, otherwise `—`) and a *Hops* column showing how many hops away each node is (`0` = direct neighbor, `—` = unknown). A *Distance* column shows how far each node with a known position is from the gateway. Click a column heading (Last seen, Name, RSSI, SNR, Hops, Distance) to sort, click again to reverse; the order is remembered. The map button on a row opens the Map zoomed to that node. The page header shows the live total in a `count=N` chip next to the time-window chip. Optional auto-refresh (`Off` / `10s` / `30s` / `60s`).
+- **Active Nodes** — list of heard nodes with selectable time windows, including a *Pos* indicator (`Y` if a position is known, otherwise `—`) and a *Hops* column showing how many hops away each node is (`0` = direct neighbor, `—` = unknown). A *Distance* column shows how far each node with a known position is from the gateway. Click a column heading (Last seen, Name, RSSI, SNR, Hops, Distance) to sort, click again to reverse; the order is remembered. The map button on a row opens the Map zoomed to that node, and the graph button its telemetry graphs (Debug → Telemetry). The page header shows the live total in a `count=N` chip next to the time-window chip. Optional auto-refresh (`Off` / `10s` / `30s` / `60s`).
 - **Broadcast** — chat-style view of broadcast traffic. It opens with *All channels*: every channel's messages together, each tagged with its channel (`0 · EdgeFastLow`, `1 · Radio` …). The channel selector at the top shows one channel only. You can broadcast from the same page: to the selected channel, or — in the All view — to the channel chosen next to the message box. The navbar's *Broadcast* button turns red whenever a new broadcast has arrived since you last opened the page (across any channel), and reverts to its normal style on the next visit. Received broadcasts show their hops, RSSI and SNR. Optional auto-refresh (`Off` / `10s` / `30s` / `60s`). Broadcast traffic is kept separate from Inbox/Outbox.
 - **Chat** — per-node DM thread with newest at the bottom and auto-scroll on open. Includes a node picker dropdown, optional auto-refresh, ACK status on outgoing rows, *Hops* annotation on incoming rows, and auto-marks DMs from the open conversation as read. Reachable from the navbar or from any *Chat* link in Inbox / Outbox / Active Nodes.
 - **Map** — last known positions of all heard nodes. Filled circles show node location (green = recent, blue = older); hovering a circle shows a small tooltip with the node's short name, and clicking opens a popup with full details (RSSI, SNR, hop count, last seen, lat/lon). The side list also shows hop count and distance per node, and can be sorted by last seen, distance, name or hops. Optional per-node track lines; the *Track min* box sets how many minutes of track to draw (up to 1440, limited to today in the Pi's local time). The map automatically uses light or dark tiles depending on the theme setting. The dark tiles are CARTO basemaps, which require a free CARTO API key (see *Configure the gateway* below) — without one the tiles still load but show a "API key required" watermark.
 - **Traceroute** — the path to a node and back, hop by hop with the SNR of each hop, started with one click from *Active Nodes* (▾ for the hop limit 1–7), from *Chat*, the map popup or the Traceroute page itself. Results are kept in a history and can be drawn on the map (*Show on map*). One traceroute runs at a time, at least 30 s apart.
-- **Debug** — terminal-style view of raw JSON packets, with pause/copy/filter controls.
+- **Debug** — two tabs: *Packets*, a terminal-style view of raw JSON packets with pause/copy/filter controls, and *Telemetry*, line graphs of the battery, sensor and radio values the nodes send (see *Telemetry graphs* below).
 - **Status** — best-effort live node info from the interface plus the gateway's own connection state, and a *Maintenance* card with controls to remove "unknown" nodes (no name received) on demand and to remove a specific node chosen from a dropdown.
 - **Services** — enable/disable the combined METAR / TAF / Solar service, configure the reply delay, and see the latest service-traffic log.
 - **Send** — compose a direct message or a broadcast. When opened via a *Reply* link the reply target is always pre-selected, even if that node hasn't been heard recently.
@@ -251,12 +251,25 @@ When you're not on the Broadcast page, the navbar's *Broadcast* button itself ac
 
 ### Debug terminal
 
-- Shows raw incoming JSON packet data.
+- Shows raw incoming JSON packet data (*Packets* tab).
 - Supports pause/resume, copy-to-clipboard, and basic filtering.
+
+### Telemetry graphs
+
+Nodes send telemetry packets: their device values (battery %, voltage, channel utilization, air time, uptime) every 30 minutes by default, and environment, power or air-quality values when they have such sensors. The gateway stores every value it hears and shows them under **Debug → Telemetry**:
+
+- **Node list** — every node that has sent telemetry, with the kinds of data (*Device*, *Environment*, *Power*, *Air quality*, *Radio stats* …), its latest values (battery or *powered*, voltage, temperature, humidity, pressure), the last report and how many values are stored since when. Click a node to see its graphs.
+- **Graphs** — one line graph per measurement, related values together (e.g. *Channel use* = channel utilization + air time, *Wind* = speed + gust + lull, *Particulate matter* = PM1.0 / PM2.5 / PM10). Periods *24 h*, *7 d*, *30 d* and *1 y*. Up to about 1 500 values a graph shows every value as received; over longer periods it shows means per time bucket (e.g. 12 hours for a year) with the minimum–maximum range as a shaded band. Under each graph: min, mean, max, last and the number of values for the period. Pointing at a graph shows the values at that time in all graphs; dragging across a graph zooms all of them (with finer data), double-click or *Reset zoom* goes back. Gaps where no data came are left empty. The graphs follow the *UTC / Local* switch and the theme. *CSV* downloads the values of the period shown.
+- **Gateway's own radio** — when the connected radio reports its local statistics, they are shown too (*Radio stats*: packets sent / received / bad, online and known nodes, relaying, noise floor, memory).
+- **From Active Nodes** — the graph button on a row opens that node's graphs (grey when no telemetry has been received from it).
+
+Graphs are drawn with [uPlot](https://github.com/leeoniya/uPlot) (MIT), loaded from the jsDelivr CDN like Bootstrap and Leaflet.
+
+**Storage.** Telemetry has its own SQLite database, `telemetry.db`, next to the main database (another path can be set with `TELEMETRY_DB_PATH` in `local_config.py`). Each value is one row of about 25 bytes; at the usual 30-minute interval that is roughly 40–90 MB per year for 15–30 nodes, depending on how many sensors they have. Values older than the retention are removed automatically every 6 hours; the retention is set on the **Status** page (default **365 days**, 7–3650), which also shows the file size, the number of nodes and values, the oldest value and the growth rate per year. `update.sh` does not copy `telemetry.db` into its backups (it is not touched by updates and would slow every update down).
 
 ### Status
 
-Basic status of the gateway and the Meshtastic device it's connected to (connection state, local node summary, best-effort live node info), plus a *Maintenance* card.
+Basic status of the gateway and the Meshtastic device it's connected to (connection state, local node summary, best-effort live node info), plus a *Maintenance* card and a *Telemetry storage* card (size of `telemetry.db`, how long telemetry is kept — default 365 days).
 
 #### Maintenance — Remove unknown nodes
 
@@ -380,11 +393,14 @@ If you have edited `gateway_web_stable.py` (or any other tracked file) directly 
 meshtastic_messages.db
 meshtastic_messages.db-wal
 meshtastic_messages.db-shm
+telemetry.db
+telemetry.db-wal
+telemetry.db-shm
 ```
 
 That's expected. SQLite WAL mode uses these for performance and safe concurrency while the app is running. Do not delete them while the gateway is running.
 
-The database holds private messages and position history, so it is listed in `.gitignore` and never pushed to GitHub. Each install starts with its own empty database. `update.sh` makes a backup before every update; to back up by hand, stop the service and copy the three files.
+The database holds private messages and position history, so it is listed in `.gitignore` and never pushed to GitHub. Each install starts with its own empty database. `update.sh` makes a backup before every update; to back up by hand, stop the service and copy the three files. `telemetry.db` holds the telemetry graphs (see *Telemetry graphs*); it is also gitignored, and it is not part of the `update.sh` backup — copy it by hand with the service stopped if you want to keep it.
 
 
 ## Security notes

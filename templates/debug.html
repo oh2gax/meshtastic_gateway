@@ -1,8 +1,11 @@
 {% extends "base.html" %}
+{% block extra_head %}
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/uplot@1.6.32/dist/uPlot.min.css">
+{% endblock %}
 {% block body %}
 <div class="page-head">
-  <h5><i class="bi bi-terminal"></i> Debug terminal</h5>
-  <div class="toolbar">
+  <h5><i class="bi bi-terminal"></i> Debug</h5>
+  <div class="toolbar{% if tab != 'packets' %} d-none{% endif %}" id="pktTools">
     <button class="btn btn-sm btn-outline-secondary" id="pauseBtn"><i class="bi bi-pause-fill"></i> <span>Pause</span></button>
     <button class="btn btn-sm btn-outline-secondary" id="copyBtn"><i class="bi bi-clipboard"></i> <span>Copy</span></button>
     <form method="post" action="{{ url_for('debug_clear_post') }}" class="m-0">
@@ -11,6 +14,19 @@
   </div>
 </div>
 
+<ul class="nav nav-tabs mg-tabs mb-3" role="tablist">
+  <li class="nav-item" role="presentation">
+    <button class="nav-link{% if tab == 'packets' %} active{% endif %}" id="pktTab" data-bs-toggle="tab" data-bs-target="#pktPane"
+            data-tab="packets" type="button" role="tab"><i class="bi bi-terminal"></i> Packets</button>
+  </li>
+  <li class="nav-item" role="presentation">
+    <button class="nav-link{% if tab == 'telemetry' %} active{% endif %}" id="tmTab" data-bs-toggle="tab" data-bs-target="#tmPane"
+            data-tab="telemetry" type="button" role="tab"><i class="bi bi-graph-up"></i> Telemetry</button>
+  </li>
+</ul>
+
+<div class="tab-content">
+<div class="tab-pane fade{% if tab == 'packets' %} show active{% endif %}" id="pktPane" role="tabpanel">
 <div class="card mb-3"><div class="card-body py-2">
   <div class="row g-2">
     <div class="col-md-3">
@@ -48,6 +64,40 @@
 </div></div>
 
 <pre class="debugbox" id="debugBox"></pre>
+</div>
+
+<div class="tab-pane fade{% if tab == 'telemetry' %} show active{% endif %}" id="tmPane" role="tabpanel"
+     data-node="{{ telem_node }}" data-my-id="{{ my_id }}">
+  <div class="card table-card mb-3">
+    <div class="tm-nodes-wrap">
+      <table class="table table-sm table-hover align-middle" id="tmNodes">
+        <thead><tr>
+          <th>Node</th><th>Data</th><th>Latest values</th><th>Last report</th><th class="text-end">Stored</th>
+        </tr></thead>
+        <tbody><tr><td colspan="5" class="empty-state"><i class="bi bi-hourglass"></i>Loading…</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div id="tmMain" class="d-none">
+    <div class="tm-head">
+      <h6 class="m-0" id="tmTitle"></h6>
+      <div class="toolbar">
+        <div class="btn-group seg" role="group" id="tmRange">
+          <button type="button" class="btn btn-outline-secondary" data-range="24h">24 h</button>
+          <button type="button" class="btn btn-outline-secondary" data-range="7d">7 d</button>
+          <button type="button" class="btn btn-outline-secondary" data-range="30d">30 d</button>
+          <button type="button" class="btn btn-outline-secondary" data-range="1y">1 y</button>
+        </div>
+        <button type="button" class="btn btn-sm btn-outline-secondary d-none" id="tmReset" title="Back to the whole period (or double-click a graph)"><i class="bi bi-zoom-out"></i> Reset zoom</button>
+        <a class="btn btn-sm btn-outline-secondary" id="tmCsv" href="#" title="Download the values of this period as CSV"><i class="bi bi-download"></i> CSV</a>
+      </div>
+    </div>
+    <div class="tm-info" id="tmInfo"></div>
+    <div class="row g-3" id="tmCharts"></div>
+  </div>
+</div>
+</div>
 
 <script>
   let paused = false;
@@ -62,6 +112,7 @@
 
   async function refreshDebug() {
     if (paused) return;
+    if (!document.getElementById("pktPane").classList.contains("active")) return;
     try {
       const res = await fetch("/debug/data?" + params().toString(), {cache: "no-store"});
       const data = await res.json();
@@ -126,5 +177,21 @@
   window.addEventListener("mg-tz-change", refreshDebug);
   setTimer();
   refreshDebug();
+
+  // Tabs: remember the tab in the address, show the packet tools only with Packets.
+  document.querySelectorAll('.mg-tabs [data-bs-toggle="tab"]').forEach(function (b) {
+    b.addEventListener("shown.bs.tab", function () {
+      const tab = b.getAttribute("data-tab");
+      document.getElementById("pktTools").classList.toggle("d-none", tab !== "packets");
+      const u = new URL(location.href);
+      if (tab === "packets") { u.searchParams.delete("tab"); u.searchParams.delete("node"); }
+      else u.searchParams.set("tab", tab);
+      history.replaceState(null, "", u);
+      if (tab === "packets") refreshDebug();
+      window.dispatchEvent(new CustomEvent("mg-tab-shown", { detail: tab }));
+    });
+  });
 </script>
+<script src="https://cdn.jsdelivr.net/npm/uplot@1.6.32/dist/uPlot.iife.min.js"></script>
+<script src="{{ url_for('static', filename='telemetry.js') }}?v={{ app_version }}"></script>
 {% endblock %}

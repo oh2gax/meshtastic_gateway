@@ -9,13 +9,24 @@ User-facing notes are in `doc/whats_new.md` (shown in the What's new window).
 ## [2026-12-12]
 
 ### Changed
+- **Soft auto-refresh** — the `Off / 10s / 30s / 60s` refresh no longer calls `location.reload()`. `base.html`
+  fetches the page in the background (`fetch(location.href)`, `DOMParser`) and swaps only the elements marked
+  `data-mg-live="name"` (Active Nodes: `count` chip and `nodes` tbody; Outbox: `outbox` tbody; Chat: `chat`
+  thread; Broadcast: `queued` alert and `broadcast` thread). A part is swapped only when the server's HTML
+  changed and differs from the screen after preparation: times are formatted first (`window.mgTzDecorate(root)`,
+  split out of the UTC/Local script) and the page's own hook runs (`window.mgLivePrep[name]`, Active Nodes
+  sorts the fresh rows in the remembered order). The swap waits while a dropdown in the part is open, an
+  input in it has focus, or the pointer rests on an element with a tooltip (moved within 20 s), at most 60 s.
+  Scrolling lists keep their place, or stay at the bottom if they were there. Hidden tabs are not refreshed
+  and catch up when shown. Errors or a redirect keep the page; a missing part (page changed shape) does a full
+  reload, as does a page without live parts. Event `mg-live-update` is sent after a swap. No server changes.
 - License changed from MIT to the **GNU General Public License v3.0** (`LICENSE`), matching the GPLv3
   Meshtastic Python library the gateway uses.
 - README: copyright notice, the licenses of the libraries used, and a new section *Credit and commercial use*
   (how to credit the project when building on it, and the GPLv3 obligations in short); new `CITATION.cff`
   (GitHub "Cite this repository").
 - About window: a *License* row with the copyright and GNU GPL v3 (was "MIT License").
-- User guide 1.10: license note updated.
+- User guide 1.11: auto-refresh and license note updated.
 
 ---
 

@@ -43,7 +43,7 @@
 \pagestyle{fancy}
 \fancyhf{}
 \fancyhead[L]{\small\itshape Meshtastic Gateway --- how to read and use the web page}
-\fancyhead[R]{\small\itshape User guide, version 1.10 --- December 2026}
+\fancyhead[R]{\small\itshape User guide, version 1.11 --- December 2026}
 \fancyfoot[C]{\small\thepage}
 \renewcommand{\headrulewidth}{0.3pt}
 \hypersetup{pdftitle={Meshtastic Gateway - User guide},pdfauthor={Otso Laakso, OH2GAX}}
@@ -69,7 +69,7 @@
 \begin{document}
 \thispagestyle{plain}
 \begin{center}
-{\small Meshtastic Gateway project \quad$\cdot$\quad User guide, version 1.10 \quad$\cdot$\quad 12 December 2026}\par\vspace{10pt}
+{\small Meshtastic Gateway project \quad$\cdot$\quad User guide, version 1.11 \quad$\cdot$\quad 12 December 2026}\par\vspace{10pt}
 {\LARGE\bfseries Meshtastic Gateway}\par\vspace{5pt}
 {\large\bfseries How to read and use the web page:\\ nodes, messages, the map, services and the gateway itself}\par\vspace{8pt}
 {\normalsize Otso Laakso (OH2GAX)}\par
@@ -163,7 +163,7 @@ On a narrow screen the page names fold into the \ui{$\equiv$} menu button (Figur
 
 \lead{UTC or local time.} The \ui{UTC} button in the top bar (on a phone: \ui{Time} in the \ui{$\equiv$} menu) switches every time on every page between UTC and the local time of the computer or phone you are using, for example Finnish time (UTC\,+\,2, in summer UTC\,+\,3). The button shows the zone in use; pointing at any time shows it in the other zone. The choice is remembered in the browser. The gateway itself always stores UTC, and service replies such as METAR and WSPR keep their own UTC (\cmd{Z}) times.
 
-\lead{Auto-refresh.} Most pages have a small \ui{Off / 10s / 30s / 60s} selector with a circular-arrow icon. It reloads the page at that interval. The choice is remembered per page; the Outbox starts at 10\,s, the others at Off. While you are typing a message the reload waits, so nothing you write is lost.
+\lead{Auto-refresh.} Most pages have a small \ui{Off / 10s / 30s / 60s} selector with a circular-arrow icon. At that interval the page asks the gateway for news in the background and updates only its list, and only when something has changed, so the page does not blink and keeps its sort order and scroll position. The choice is remembered per page; the Outbox starts at 10\,s, the others at Off. While a menu is open or you are reading a tooltip the update waits a moment, and you can keep typing a message while new ones come in.
 
 \figpair{phone_outbox.jpg}{phone_menu.jpg}{fig:phone}{}{On a phone. Left: the Outbox. Right: the menu opened with the \ui{$\equiv$} button.}
 

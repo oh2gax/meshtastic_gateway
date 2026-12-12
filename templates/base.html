@@ -313,22 +313,28 @@
 <script>
   // Show every timestamp in the chosen zone, and the UTC / Local switch.
   (function () {
-    function apply() {
+    // Format the times inside root (the page, or a part fetched by the soft refresh).
+    function decorate(root) {
       var mode = mgTzMode(), other = mode === 'local' ? 'utc' : 'local';
-      document.querySelectorAll('time.mg-ts[data-ts]').forEach(function (el) {
+      root.querySelectorAll('time.mg-ts[data-ts]').forEach(function (el) {
         var t = el.getAttribute('data-ts');
         if (!t) return;
         el.textContent = mgFmtTs(t, mode);
         el.title = (other === 'utc' ? 'UTC ' : 'Local (' + mgUtcOffset() + ') ') + mgFmtTs(t, other);
       });
-      document.querySelectorAll('[data-tip][data-tip-ts]').forEach(function (el) {
+      root.querySelectorAll('[data-tip][data-tip-ts]').forEach(function (el) {
         var t = el.getAttribute('data-tip-ts');
         if (t) el.title = el.getAttribute('data-tip').replace('{t}', mgFmtTs(t, mode) + (mode === 'local' ? '' : ' UTC'));
       });
-      document.querySelectorAll('option[data-ts]').forEach(function (o) {
+      root.querySelectorAll('option[data-ts]').forEach(function (o) {
         var t = o.getAttribute('data-ts');
         o.textContent = o.getAttribute('data-label') + (t ? ' (' + mgFmtTs(t, mode) + ')' : '');
       });
+    }
+    window.mgTzDecorate = decorate;
+    function apply() {
+      var mode = mgTzMode();
+      decorate(document);
       var btn = document.getElementById('tzToggle');
       var note = document.getElementById('tzNote');
       document.querySelectorAll('.mg-tz-label').forEach(function (l) { l.textContent = mode === 'local' ? 'Local' : 'UTC'; });
@@ -349,9 +355,93 @@
   })();
 </script>
 <script>
-  // Auto-refresh dropdowns (Off / 10s / 30s / 60s), persisted per page via data-key.
+  // Auto-refresh (Off / 10s / 30s / 60s), remembered per page via data-key.
+  // A "soft refresh": the page is fetched in the background and only its live
+  // parts (elements with data-mg-live="name") are swapped in, and only when
+  // they changed. Times are formatted and the page's own preparation (e.g. the
+  // sort order, window.mgLivePrep[name]) is done before the swap, so nothing
+  // blinks or jumps. A page without live parts is reloaded as before.
   (function () {
     var sels = document.querySelectorAll('select.mg-refresh');
+    if (!sels.length) return;
+    var busy = false, lastRaw = {}, lastMove = 0, heldSince = 0;
+    document.addEventListener('mousemove', function () { lastMove = Date.now(); }, { passive: true });
+
+    function regions(root) {
+      var out = {};
+      root.querySelectorAll('[data-mg-live]').forEach(function (el) { out[el.getAttribute('data-mg-live')] = el; });
+      return out;
+    }
+    // Is the user busy with a live part right now? Then wait for the next tick:
+    // an open menu, typing in it, or reading a tooltip (pointer on an element
+    // with a title and moved within 20 s). Never wait longer than 60 s.
+    function userBusy(cur) {
+      var a = document.activeElement;
+      for (var k in cur) {
+        var el = cur[k];
+        if (el.querySelector('.dropdown-menu.show')) return true;
+        if (a && el.contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return true;
+        var hov = el.querySelectorAll(':hover');
+        var last = hov.length ? hov[hov.length - 1] : null;
+        if (last && last.closest('[title]') && Date.now() - lastMove < 20000) return true;
+      }
+      return false;
+    }
+    function atBottom(el) { return el.scrollHeight - el.scrollTop - el.clientHeight < 30; }
+
+    function softRefresh() {
+      if (busy || document.hidden) return;
+      var cur = regions(document);
+      var names = Object.keys(cur);
+      if (!names.length) {
+        var a = document.activeElement;
+        if (a && (a.tagName === 'TEXTAREA' || a.tagName === 'INPUT') && a.value) return;
+        location.reload();
+        return;
+      }
+      if (userBusy(cur)) {
+        if (!heldSince) heldSince = Date.now();
+        if (Date.now() - heldSince < 60000) return;
+      }
+      busy = true;
+      fetch(location.href, { cache: 'no-store', credentials: 'same-origin' })
+        .then(function (r) {
+          // A redirect elsewhere or an error: keep the page as it is.
+          if (!r.ok || (r.redirected && r.url.split('#')[0] !== location.href.split('#')[0])) return null;
+          return r.text();
+        })
+        .then(function (html) {
+          if (html === null) return;
+          var doc = new DOMParser().parseFromString(html, 'text/html');
+          var fresh = regions(doc);
+          // The page changed shape (e.g. a list became empty): load it fully.
+          for (var n = 0; n < names.length; n++) {
+            if (!fresh[names[n]]) { location.reload(); return; }
+          }
+          heldSince = 0;
+          var prep = window.mgLivePrep || {};
+          names.forEach(function (name) {
+            var f = fresh[name], c = cur[name];
+            var raw = f.innerHTML;
+            if (lastRaw[name] === raw) return;       // nothing new from the server
+            lastRaw[name] = raw;
+            if (window.mgTzDecorate) window.mgTzDecorate(f);
+            if (typeof prep[name] === 'function') { try { prep[name](f); } catch (e) {} }
+            if (f.innerHTML === c.innerHTML) return; // same as on screen
+            // A scrolling list (Chat, Broadcast) stays at the newest message if it was there.
+            var oy = getComputedStyle(c).overflowY;
+            var scrolls = oy === 'auto' || oy === 'scroll';
+            var bottom = scrolls && atBottom(c), top = c.scrollTop;
+            c.replaceChildren.apply(c, Array.prototype.slice.call(f.childNodes)
+                                             .map(function (x) { return document.adoptNode(x); }));
+            if (scrolls) c.scrollTop = bottom ? c.scrollHeight : top;
+            window.dispatchEvent(new CustomEvent('mg-live-update', { detail: { name: name, el: c } }));
+          });
+        })
+        .catch(function () { /* the Pi did not answer: try again on the next tick */ })
+        .then(function () { busy = false; });
+    }
+
     sels.forEach(function (sel) {
       var key = sel.getAttribute('data-key');
       try {
@@ -366,20 +456,17 @@
       function applyRate() {
         if (timer) { clearInterval(timer); timer = null; }
         var sec = parseInt(sel.value, 10) || 0;
-        if (sec > 0) {
-          timer = setInterval(function () {
-            // Don't reload while the user is typing a message.
-            var a = document.activeElement;
-            if (a && (a.tagName === 'TEXTAREA' || a.tagName === 'INPUT') && a.value) return;
-            location.reload();
-          }, sec * 1000);
-        }
+        if (sec > 0) timer = setInterval(softRefresh, sec * 1000);
       }
       sel.addEventListener('change', function () {
         try { localStorage.setItem(key, sel.value); } catch (e) {}
         applyRate();
       });
       applyRate();
+      // Back to a hidden tab: catch up at once.
+      document.addEventListener('visibilitychange', function () {
+        if (!document.hidden && (parseInt(sel.value, 10) || 0) > 0) softRefresh();
+      });
     });
   })();
 </script>

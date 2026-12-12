@@ -34,7 +34,7 @@
 
 {% if node_id %}
 <div class="card">
-  <div class="thread" id="chatBox">
+  <div class="thread" id="chatBox" data-mg-live="chat">
     {% for m in msgs %}
       <div class="bubble {% if m['direction'] == 'out' %}out{% endif %}">
         <div class="meta mono">

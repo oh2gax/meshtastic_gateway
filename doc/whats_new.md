@@ -4,10 +4,12 @@ Short notes for users of the web page, newest first. Each version is one day of 
 (v.DDMMYYYY). The full technical history is in CHANGELOG.md. The newest heading gives the
 version shown in the navigation bar.
 
-## v.12122026 — Now free software under the GNU GPL v3
+## v.12122026 — Smooth auto-refresh, and free software under the GNU GPL v3
+
+- **Auto-refresh without flicker** — Active Nodes, Outbox, Chat and Broadcast no longer reload the whole page. The gateway is asked in the background and only the list is updated, and only when something has changed, so the page does not blink and keeps its sort order and scroll position. While a menu (such as the traceroute ▾) is open or you are reading a tooltip, the update waits a moment. In Chat and Broadcast you can keep typing while new messages come in, and the list stays at the newest message if you were there.
 
 - **New license** — Meshtastic Gateway is now licensed under the **GNU General Public License v3** (before: MIT), the same license as the Meshtastic Python library it is built on. You may still use, study, change and share it, also commercially; a work based on it must also be shared under the GPLv3 with its source code. *About* shows the copyright and the license, and the README tells how to credit the project.
-- **User guide 1.10** — the license note at the end is updated.
+- **User guide 1.11** — the auto-refresh and the license note at the end are updated.
 
 ## v.16112026 — Traceroute: see the path to any node, on the page and on the map
 

@@ -26,6 +26,7 @@
   </div>
 </div>
 
+<div data-mg-live="queued">
 {% if queued %}
   <div class="alert alert-warning py-2">
     <b><i class="bi bi-hourglass-split"></i> Queued broadcast messages{% if not all_view %} on {{ selected_label }}{% endif %}:</b>
@@ -36,9 +37,10 @@
     </ul>
   </div>
 {% endif %}
+</div>
 
 <div class="card">
-  <div class="thread" id="broadcastBox">
+  <div class="thread" id="broadcastBox" data-mg-live="broadcast">
     {% for m in msgs %}
       <div class="bubble {% if m['direction'] != 'in' %}out{% endif %}">
         <div class="meta mono">

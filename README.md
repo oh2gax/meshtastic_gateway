@@ -67,6 +67,8 @@ The gateway performs lightweight schema migrations automatically on startup, so 
 
 There is also a global **Theme** menu in the navbar (Auto / Light / Dark; Auto follows the device and is the default), a **UTC / Local** time switch, a **New message** indicator that shows in the top right when there are unread direct messages, and a **✨ What's new** button that opens short notes about each version (from `doc/whats_new.md`) and an About tab. A red dot on the button means there are notes you haven't opened yet; the version (`v.DDMMYYYY`) is also shown in the footer. The technical history is in `CHANGELOG.md`.
 
+The optional **auto-refresh** (`Off` / `10s` / `30s` / `60s`) on Active Nodes, Outbox, Chat and Broadcast is a *soft* refresh: the page is fetched in the background and only its lists are updated, and only when something has changed, so the page does not blink and keeps its sort order, scroll position and anything you are typing. The update waits while a menu is open or you are reading a tooltip.
+
 All timestamps are stored in **UTC** and shown in UTC by default. The **UTC / Local** switch in the top bar (on a phone: *Time* in the ☰ menu) shows them in the local time of the computer or phone you are viewing on instead; pointing at a time shows it in the other zone, and the footer tells which one is in use. The choice is remembered per browser.
 
 See `Meshtastic_Gateway.pdf` for a UI overview and screenshots.

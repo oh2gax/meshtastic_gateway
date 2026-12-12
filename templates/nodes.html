@@ -4,7 +4,7 @@
 <div class="page-head">
   <h5><i class="bi bi-diagram-3"></i> Active nodes
     <span class="chip mono">window={{ window }}</span>
-    <span class="chip mono">count={{ rows|length }}</span>
+    <span class="chip mono" data-mg-live="count">count={{ rows|length }}</span>
   </h5>
   <div class="toolbar">
     {{ ui.seg([
@@ -34,7 +34,7 @@
           title="{% if own_pos_known %}Distance from the gateway (km). Click to sort.{% else %}The gateway's own position is not known, so distances cannot be calculated.{% endif %}">Distance</th>
       <th></th>
     </tr></thead>
-    <tbody>
+    <tbody data-mg-live="nodes">
     {% for r in rows %}
       {%- set relayed = r['last_hops'] is not none and r['last_hops'] > 0 -%}
       {%- set use_direct = relayed and r['direct_ts'] is not none -%}
@@ -114,11 +114,12 @@
       if (v === null || v === '') return null;
       return type === 'num' ? parseFloat(v) : v;
     }
-    function apply(key, dir) {
+    // Sort the rows of body (this table's, or a fresh one from the soft refresh).
+    function sortRows(body, key, dir) {
       var th = table.querySelector('th.sortable[data-key="' + key + '"]');
-      if (!th) return;
+      if (!th) return null;
       var type = th.getAttribute('data-type');
-      var rows = Array.prototype.slice.call(tbody.rows).filter(function (r) { return r.hasAttribute('data-seen'); });
+      var rows = Array.prototype.slice.call(body.rows).filter(function (r) { return r.hasAttribute('data-seen'); });
       rows.sort(function (a, b) {
         var ga = parseInt(a.getAttribute('data-' + key + '-grp') || '0', 10);
         var gb = parseInt(b.getAttribute('data-' + key + '-grp') || '0', 10);
@@ -130,7 +131,12 @@
         var c = (type === 'num') ? (x - y) : x.localeCompare(y);
         return dir === 'asc' ? c : -c;
       });
-      rows.forEach(function (r) { tbody.appendChild(r); });
+      rows.forEach(function (r) { body.appendChild(r); });
+      return th;
+    }
+    function apply(key, dir) {
+      var th = sortRows(tbody, key, dir);
+      if (!th) return;
       heads.forEach(function (h) {
         h.classList.remove('sort-asc', 'sort-desc');
         h.removeAttribute('aria-sort');
@@ -141,6 +147,9 @@
     var state = null;
     try { state = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) {}
     if (state && state.key) apply(state.key, state.dir);
+    // The soft refresh brings new rows in the server's order: sort them first.
+    window.mgLivePrep = window.mgLivePrep || {};
+    window.mgLivePrep.nodes = function (body) { if (state && state.key) sortRows(body, state.key, state.dir); };
     heads.forEach(function (th) {
       th.addEventListener('click', function () {
         var key = th.getAttribute('data-key');

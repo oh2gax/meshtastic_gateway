@@ -21,7 +21,7 @@
       <th title="Y = ACK from recipient (end-to-end delivered). S = sent (no end-to-end ACK; may have been forwarded by relays but the destination never confirmed). … = waiting for outcome. — = not applicable.">Ack</th>
       <th></th>
     </tr></thead>
-    <tbody>
+    <tbody data-mg-live="outbox">
     {% for r in rows %}
       <tr>
         <td class="mono small text-nowrap">{{ ui.ts(r["created_ts"], r["created_ts_iso"]) }}</td>

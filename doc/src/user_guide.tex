@@ -43,7 +43,7 @@
 \pagestyle{fancy}
 \fancyhf{}
 \fancyhead[L]{\small\itshape Meshtastic Gateway --- how to read and use the web page}
-\fancyhead[R]{\small\itshape User guide, version 1.22 --- December 2026}
+\fancyhead[R]{\small\itshape User guide, version 1.23 --- December 2026}
 \fancyfoot[C]{\small\thepage}
 \renewcommand{\headrulewidth}{0.3pt}
 \hypersetup{pdftitle={Meshtastic Gateway - User guide},pdfauthor={Otso Laakso, OH2GAX}}
@@ -69,7 +69,7 @@
 \begin{document}
 \thispagestyle{plain}
 \begin{center}
-{\small Meshtastic Gateway project \quad$\cdot$\quad User guide, version 1.22 \quad$\cdot$\quad 12 December 2026}\par\vspace{10pt}
+{\small Meshtastic Gateway project \quad$\cdot$\quad User guide, version 1.23 \quad$\cdot$\quad 12 December 2026}\par\vspace{10pt}
 {\LARGE\bfseries Meshtastic Gateway}\par\vspace{5pt}
 {\large\bfseries How to read and use the web page:\\ nodes, messages, the map, services and the gateway itself}\par\vspace{8pt}
 {\normalsize Otso Laakso (OH2GAX)}\par
@@ -317,7 +317,7 @@ The map shows the last known position of every node that has sent one and was he
 \end{itemize}
 In both modes the list also shows the nodes that were not heard within the map window but have a track in the chosen time (marked \ui{older}): with the \ui{2h} window and \ui{Last} 6~hours, a tracker that went quiet three hours ago is still listed.
 
-Under a node's \ui{track} box the list shows how many positions it has in the chosen time. The panel lists the ticked nodes in their track colours with the number of positions and the distance travelled; click one to zoom to its track. \ui{Zoom to tracks} shows them all, \ui{Clear} removes them, and a link offers to tick all nodes that have a track in the chosen time. On the map, a hollow circle marks the start of a track and a filled one its end; the small dots are the positions in between --- point at one to see when the node was there. Click a track for its summary. The ticked nodes and the chosen time are kept while you move between pages.
+Under a node's \ui{track} box the list shows how many positions it has in the chosen time. The panel lists the ticked nodes in their track colours with the number of positions and the distance travelled; click one to zoom to its track. \ui{Zoom to tracks} shows them all, \ui{Clear} goes back to the start --- it unticks all tracks, returns to \ui{Last} 1~hour and empties the search (it also appears when nothing is ticked but another time is chosen) --- and a link offers to tick all nodes that have a track in the chosen time. On the map, a hollow circle marks the start of a track and a filled one its end; the small dots are the positions in between --- point at one to see when the node was there. Click a track for its summary. The ticked nodes and the chosen time are kept while you move between pages.
 
 \fig{map_period.jpg}{1.0}{\ui{Day / time}: yesterday from 06:00 to 15:00. The car drove to the city in the morning (blue, from the hollow start circle to the filled end), the bike tracker went round the bay in the afternoon (red).}
 \lead{Size and buttons.} On a computer screen the map fills the window down to its bottom edge, and the column on the left is just as tall; its node list scrolls. The map remembers where you left it (centre and zoom, in this browser) and opens there the next time; the map button of a node or a traceroute route still opens at that node or route. Under the zoom buttons, \textbf{Home} (the house) returns to the gateway's own position (grey while the gateway's position is not known), and the \textbf{full-screen} button shows the map alone on the whole screen, with the details, tracks and links as before; press it again or \ui{Esc} to come back. On a phone the cards come first and the map below them.

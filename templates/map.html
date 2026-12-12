@@ -569,7 +569,8 @@
   const TRK_KEY = "mg-map-track", TRK_PERIOD = "mg-map-track-period", TRK_SEL = "mg-map-track-nodes";
   const TRK_COLORS = ["#2563eb", "#dc2626", "#059669", "#d97706", "#7c3aed", "#0891b2", "#db2777", "#65a30d"];
   const POS_OLDEST = {{ pos_oldest_ts|tojson }};
-  let trk = {mode: "last", minutes: {{ track_default_min|int }}};
+  const TRK_DEFAULT_MIN = {{ track_default_min|int }};
+  let trk = {mode: "last", minutes: TRK_DEFAULT_MIN};
   try { Object.assign(trk, JSON.parse(localStorage.getItem(TRK_KEY) || "{}")); } catch (e) {}
   if (trk.mode !== "period") trk.mode = "last";
   let per = null;
@@ -670,8 +671,10 @@
     const ids = Array.from(selectedTracks);
     const withTrack = lastNodes.filter(n => (n.track_pts || 0) >= 2 && !selectedTracks.has(n.node_id)).length;
     let html = "";
+    const clearLink = `<a href="#" id="trkNone" class="ms-auto text-nowrap" title="Untick all tracks and go back to the start: the last 1 hour, no search">Clear</a>`;
     if (!ids.length) {
-      html = `<div class="text-body-secondary">Tick <b>track</b> on a node below to draw its track.</div>`;
+      html = `<div class="d-flex gap-2"><span class="text-body-secondary">Tick <b>track</b> on a node below to draw its track.</span>
+        ${trkAtStart() ? "" : clearLink}</div>`;
     } else {
       html = ids.map(id => {
         const t = data && data.tracks ? data.tracks[id] : null;
@@ -682,7 +685,7 @@
           <span class="text-truncate flex-grow-1">${esc(nodeName(id))}</span><span class="mono text-nowrap">${info}</span></div>`;
       }).join("");
       html += `<div class="d-flex gap-2 mt-1"><a href="#" id="trkFit"><i class="bi bi-arrows-fullscreen"></i> Zoom to tracks</a>
-        <a href="#" id="trkNone" class="ms-auto">Clear</a></div>`;
+        ${clearLink}</div>`;
     }
     if (withTrack) html += `<div class="mt-1"><a href="#" id="trkAll"><i class="bi bi-check2-all"></i> Show ${ids.length ? "also " : ""}${withTrack === 1 ? "the node" : "all " + withTrack + " nodes"} with a track in this period</a></div>`;
     return html;
@@ -708,10 +711,18 @@
     trackLayer.eachLayer(l => { if (l.getLatLng && l.options.single && (!onlyId || l.options.nodeId === onlyId)) all.push(l.getLatLng()); });
     if (all.length) map.fitBounds(L.latLngBounds(all), {padding: [40, 40], maxZoom: 16});
   }
+  function trkAtStart() { return trk.mode === "last" && trk.minutes === TRK_DEFAULT_MIN; }
+  // Clear: untick all tracks and go back to the start (Last, 1 hour, no search).
   function clearTracks() {
-    selectedTracks = new Set(); saveSelection();
+    selectedTracks = new Set(); saveSelection(); trkColor.clear();
     trackLayer.clearLayers(); trackCache = {key: "", at: 0, json: ""};
-    setNodeList(lastNodes); renderSummary(null);
+    trk.mode = "last"; trk.minutes = TRK_DEFAULT_MIN;
+    per = {day: dayStr(nowTs()), from: "00:00", to: "23:59"};
+    searchEl.value = "";
+    try { sessionStorage.removeItem(SEARCH_KEY); } catch (e) {}
+    saveTrk(); showTrkControls(); fitPending = false;
+    renderSummary(null);
+    refreshMarkersAndList();
   }
 
   function drawTracks(data) {

@@ -9,6 +9,9 @@ User-facing notes are in `doc/whats_new.md` (shown in the What's new window).
 ## [2026-12-12]
 
 ### Added (late afternoon)
+- **Map: *Clear* resets the Tracks panel.** `clearTracks()` also sets *Last* with the default minutes
+  (`TRK_DEFAULT_MIN`, 60), resets the day/time range and empties the node search; the link is shown also with
+  nothing ticked whenever the panel is not at its start (`trkAtStart()`). Window, sort, Links and the map view stay.
 - **Map: last heard in the node list** (*6 min*, right column under *track*, the track's position count below it)
   and in the popup after *Last seen*. Counted against the gateway's clock: `/map/data` returns `now`. List items
   are a small grid (`.ni-grid`) so the signal line uses the whole width.

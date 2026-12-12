@@ -40,6 +40,7 @@ import queue
 import sqlite3
 import time
 import threading
+import urllib.parse
 import urllib.request
 import urllib.error
 import re
@@ -85,6 +86,10 @@ WSPR_TYPICAL_DAYS = 7          # "typical day" window for the comparison (7, 14,
 WEB_HOST = "0.0.0.0"
 WEB_PORT = 8000
 
+# Extra addresses the web page may be used from, e.g. behind a reverse proxy:
+# ["https://mesh.example.org"]. The gateway's own address always works.
+ALLOWED_ORIGINS: List[str] = []
+
 # Telemetry graphs (Debug -> Telemetry) are stored in their own database.
 # Empty = "telemetry.db" next to DB_PATH.
 TELEMETRY_DB_PATH = ""
@@ -96,7 +101,7 @@ TELEMETRY_DB_PATH = ""
 try:
     import local_config as _local_config  # type: ignore
     for _k in ("HOST", "DB_PATH", "WEB_HOST", "WEB_PORT", "WSPR_API_BASE", "WSPR_TYPICAL_DAYS",
-               "TELEMETRY_DB_PATH"):
+               "TELEMETRY_DB_PATH", "ALLOWED_ORIGINS"):
         if hasattr(_local_config, _k):
             globals()[_k] = getattr(_local_config, _k)
     print(f"[config] local_config.py loaded (HOST={HOST}, WEB_PORT={WEB_PORT})")
@@ -116,12 +121,31 @@ POSITION_RETENTION_DEFAULT = 30
 POSITION_RETENTION_MIN = 1
 POSITION_RETENTION_MAX = 3650
 RETENTION_INTERVAL_SEC = 3600          # how often old positions / telemetry are removed
+
+# Messages and logs: how long to keep them (days; 0 = keep everything). Set on
+# the Status page. Messages are kept by default; the service log and the
+# traceroute history for a year.
+MSG_RETENTION = {   # setting key -> (default days, max days)
+    "bc_retention_days": (0, 36500),
+    "dm_retention_days": (0, 36500),
+    "log_retention_days": (365, 36500),
+}
 TRACK_MAX_POINTS = 20000               # per node and request; longer tracks are thinned
+
+# Connection watchdog: reconnect when the library reports the radio lost for
+# this long, or when nothing at all has been received for this long.
+CONNECTION_LOST_GRACE_SEC = 60
+CONNECTION_SILENCE_SEC = 3600
 
 # How often we re-scan iface.nodes to pick up late-arriving / changed names & HW fields
 NODE_REFRESH_INTERVAL_SEC = 30
 
 OUTBOX_MAX_TRIES = 3
+OUTBOX_RETRY_DELAY_SEC = 15            # wait 15 s, then 30 s, before trying a failed send again
+
+# The largest text the radio takes in one packet (mesh_pb2.Constants.DATA_PAYLOAD_LEN).
+# Counted in bytes: ä, ö and å take two.
+MAX_TEXT_BYTES = 233
 
 DEBUG_BUFFER_MAX = 300
 DEBUG_SHOW_DEFAULT = 40
@@ -160,6 +184,29 @@ def derive_node_id(from_id: Optional[str], from_num: Any) -> Optional[str]:
     except Exception:
         pass
     return None
+
+
+WINDOWS = ("2h", "6h", "1d", "1w", "1m")
+NODE_ID_RE = re.compile(r"![0-9a-fA-F]{8}")
+
+
+def normalize_window(window: Optional[str]) -> str:
+    """One of the known time windows, otherwise the default. The value is shown
+    on the pages, so nothing else from the address may pass through."""
+    w = (window or "").strip().lower()
+    return w if w in WINDOWS else DEFAULT_ACTIVE_WINDOW
+
+
+def text_bytes(text: Optional[str]) -> int:
+    return len((text or "").encode("utf-8"))
+
+
+def fit_text(text: str, max_bytes: int = MAX_TEXT_BYTES) -> str:
+    """Shorten text to max_bytes of UTF-8 (ending with "…"), never splitting a character."""
+    if text_bytes(text) <= max_bytes:
+        return text
+    cut = (text or "").encode("utf-8")[:max_bytes - 3].decode("utf-8", errors="ignore").rstrip()
+    return cut + "…"
 
 
 def parse_window_to_seconds(window: str) -> int:
@@ -673,6 +720,32 @@ SERVICE_REPLY_BUILDERS = {
     "wspr": _reply_wspr,
 }
 SERVICE_QUEUE_MAX = 50
+# Flood protection: the same command from the same node is answered at most
+# once a minute, and one node gets at most 6 answers in 10 minutes. Requests
+# over the limit get no reply (no airtime) and are logged as "limited".
+SERVICE_COOLDOWN_SEC = 60
+SERVICE_NODE_MAX = 6
+SERVICE_NODE_WINDOW_SEC = 600
+_SERVICE_RECENT: Dict[str, List[Tuple[float, str]]] = {}     # sender -> [(time, service)]
+_SERVICE_RECENT_LOCK = threading.Lock()
+
+
+def service_rate_ok(sender_id: str, service: str, now: Optional[float] = None) -> bool:
+    """True when a reply to this node is allowed now (and counts it)."""
+    now = time.time() if now is None else now
+    with _SERVICE_RECENT_LOCK:
+        for k in [k for k, v in _SERVICE_RECENT.items() if not v or now - v[-1][0] > SERVICE_NODE_WINDOW_SEC]:
+            _SERVICE_RECENT.pop(k, None)
+        recent = [(t, svc) for t, svc in _SERVICE_RECENT.get(sender_id, []) if now - t < SERVICE_NODE_WINDOW_SEC]
+        if any(svc == service and now - t < SERVICE_COOLDOWN_SEC for t, svc in recent):
+            _SERVICE_RECENT[sender_id] = recent
+            return False
+        if len(recent) >= SERVICE_NODE_MAX:
+            _SERVICE_RECENT[sender_id] = recent
+            return False
+        recent.append((now, service))
+        _SERVICE_RECENT[sender_id] = recent
+        return True
 
 # The services shown on the Services page, each with its own on/off switch
 # (setting "svc_<name>_enabled", "1" when missing). A service answers only when
@@ -946,6 +1019,7 @@ def init_db(conn: sqlite3.Connection) -> None:
             ("ack_hops",    "INTEGER"),   # hops the end-to-end ACK travelled back
             ("ack_rssi",    "REAL"),      # signal of the ACK's last hop
             ("ack_snr",     "REAL"),
+            ("next_try_ts", "INTEGER"),   # after a failed send: not before this time
         ]:
             if not _col_exists(cur, "outbox", col):
                 try:
@@ -1239,6 +1313,66 @@ def positions_prune(conn: sqlite3.Connection, retention_days: int, now: Optional
     return removed
 
 
+# Same rule as the Broadcast page: a message to ^all / !ffffffff, or with no destination.
+BROADCAST_SQL = """((to_id IS NOT NULL AND lower(to_id) IN ('^all','!ffffffff','ffffffff','0xffffffff'))
+                   OR (to_id IS NULL AND (to_num IS NULL OR to_num = 4294967295)))"""
+
+
+def msg_retention_days(conn: sqlite3.Connection) -> Dict[str, int]:
+    out = {}
+    for key, (default, mx) in MSG_RETENTION.items():
+        try:
+            d = int(get_setting(conn, key, str(default)))
+        except (TypeError, ValueError):
+            d = default
+        out[key] = max(0, min(mx, d))
+    return out
+
+
+def messages_prune(conn: sqlite3.Connection, now: Optional[int] = None) -> Dict[str, int]:
+    """Remove broadcasts, direct messages, service log rows and traceroutes older
+    than their retention (0 days = keep). Queued or unanswered items stay."""
+    now = int(now if now is not None else utc_ts())
+    days = msg_retention_days(conn)
+    removed = {"broadcasts": 0, "direct": 0, "service_log": 0, "traceroutes": 0}
+    with DB_LOCK:
+        cur = conn.cursor()
+        if days["bc_retention_days"]:
+            cut = now - days["bc_retention_days"] * 86400
+            cur.execute(f"DELETE FROM messages WHERE ts < ? AND {BROADCAST_SQL}", (cut,))
+            removed["broadcasts"] = cur.rowcount or 0
+            cur.execute("DELETE FROM outbox WHERE created_ts < ? AND to_id IS NULL AND status != 'queued'", (cut,))
+        if days["dm_retention_days"]:
+            cut = now - days["dm_retention_days"] * 86400
+            cur.execute(f"DELETE FROM messages WHERE ts < ? AND NOT {BROADCAST_SQL}", (cut,))
+            removed["direct"] = cur.rowcount or 0
+            cur.execute("DELETE FROM outbox WHERE created_ts < ? AND to_id IS NOT NULL AND status != 'queued'", (cut,))
+        if days["log_retention_days"]:
+            cut = now - days["log_retention_days"] * 86400
+            try:
+                cur.execute("DELETE FROM service_log WHERE ts < ?", (cut,))
+                removed["service_log"] = cur.rowcount or 0
+            except sqlite3.OperationalError:
+                pass
+            cur.execute("DELETE FROM traceroutes WHERE created_ts < ? AND status NOT IN ('queued', 'sent')", (cut,))
+            removed["traceroutes"] = cur.rowcount or 0
+        conn.commit()
+    return removed
+
+
+def messages_storage_info(conn: sqlite3.Connection) -> Dict[str, Any]:
+    with DB_LOCK:
+        bc = conn.execute(f"SELECT COUNT(*), MIN(ts) FROM messages WHERE {BROADCAST_SQL}").fetchone()
+        dm = conn.execute(f"SELECT COUNT(*), MIN(ts) FROM messages WHERE NOT {BROADCAST_SQL}").fetchone()
+        try:
+            lg = conn.execute("SELECT COUNT(*) FROM service_log").fetchone()[0]
+        except sqlite3.OperationalError:
+            lg = 0
+        tr = conn.execute("SELECT COUNT(*) FROM traceroutes").fetchone()[0]
+    return {"bc_count": bc[0] or 0, "bc_first": bc[1], "dm_count": dm[0] or 0, "dm_first": dm[1],
+            "log_count": lg or 0, "tr_count": tr or 0, **msg_retention_days(conn)}
+
+
 def positions_storage_info(conn: sqlite3.Connection) -> Dict[str, Any]:
     with DB_LOCK:
         rows, nodes, first = conn.execute(
@@ -1355,15 +1489,15 @@ def fetch_one_outbox(conn: sqlite3.Connection) -> Optional[sqlite3.Row]:
         cur = conn.cursor()
         cur.execute("""
         SELECT * FROM outbox
-        WHERE status='queued'
+        WHERE status='queued' AND COALESCE(next_try_ts, 0) <= ?
         ORDER BY created_ts ASC
         LIMIT 1
-        """)
+        """, (utc_ts(),))
         return cur.fetchone()
 
 def mark_outbox(conn: sqlite3.Connection, row_id: int, status: str, tries: int, last_error: Optional[str],
                 packet_id: Optional[int] = None, ack_status: Optional[str] = None,
-                sent_ts: Optional[int] = None) -> None:
+                sent_ts: Optional[int] = None, next_try_ts: Optional[int] = None) -> None:
     sent_iso = iso_utc(sent_ts) if sent_ts else None
     with DB_LOCK:
         cur = conn.cursor()
@@ -1374,9 +1508,10 @@ def mark_outbox(conn: sqlite3.Connection, row_id: int, status: str, tries: int, 
             packet_id   = COALESCE(?, packet_id),
             ack_status  = COALESCE(?, ack_status),
             sent_ts     = COALESCE(?, sent_ts),
-            sent_ts_iso = COALESCE(?, sent_ts_iso)
+            sent_ts_iso = COALESCE(?, sent_ts_iso),
+            next_try_ts = ?
         WHERE id=?
-        """, (status, tries, last_error, packet_id, ack_status, sent_ts, sent_iso, row_id))
+        """, (status, tries, last_error, packet_id, ack_status, sent_ts, sent_iso, next_try_ts, row_id))
         conn.commit()
 
 
@@ -2675,7 +2810,7 @@ def telemetry_csv_rows(conn: sqlite3.Connection, node_num: int, t0: int, t1: int
 
 
 def _retention_loop() -> None:
-    """Every hour: remove positions and telemetry older than their retention.
+    """Every hour: remove positions, telemetry, messages and logs older than their retention.
     The first run waits 10 minutes, so after an update there is time to change
     the retention on the Status page before anything is removed."""
     time.sleep(600)
@@ -2692,6 +2827,12 @@ def _retention_loop() -> None:
                 print(f"[TELEMETRY] removed {n} rows older than the retention")
         except Exception as e:
             print(f"[TELEMETRY] prune error: {e}")
+        try:
+            r = messages_prune(DB_CONN)
+            if any(r.values()):
+                print(f"[MESSAGES] removed old rows: {r}")
+        except Exception as e:
+            print(f"[MESSAGES] prune error: {e}")
         time.sleep(RETENTION_INTERVAL_SEC)
 
 
@@ -2709,6 +2850,11 @@ class Gateway:
         self.iface: Optional[TCPInterface] = None
         self.stop_event = threading.Event()
         self._last_node_refresh_ts: int = 0
+        # Connection health: time of the last packet from the radio, and since
+        # when the library has reported the connection lost (None = fine).
+        self.last_rx_ts: int = 0
+        self.connected_since: int = 0
+        self._down_since: Optional[int] = None
         # Service replies (METAR/TAF/Solar) run on their own worker thread so
         # the HTTP fetch + reply delay never blocks the radio receive thread.
         self.svc_queue: "queue.Queue[Dict[str, Any]]" = queue.Queue(maxsize=SERVICE_QUEUE_MAX)
@@ -2725,12 +2871,60 @@ class Gateway:
             pub.subscribe(self.on_routing, "meshtastic.receive.routing")
         except Exception as e:
             print(f"[GW] routing pubsub subscribe failed: {e}")
+        try:
+            pub.subscribe(self.on_connection_lost, "meshtastic.connection.lost")
+            pub.subscribe(self.on_connection_established, "meshtastic.connection.established")
+        except Exception as e:
+            print(f"[GW] connection pubsub subscribe failed: {e}")
+
+    # ---- connection health ----------------------------------------------
+    def on_connection_lost(self, interface=None, **_kw) -> None:
+        if interface is not None and interface is not self.iface:
+            return
+        if self._down_since is None:
+            self._down_since = utc_ts()
+        print("[GW] connection to the radio lost (the library tries to reconnect)")
+
+    def on_connection_established(self, interface=None, **_kw) -> None:
+        if interface is not None and self.iface is not None and interface is not self.iface:
+            return
+        self._down_since = None
+
+    def is_connected(self) -> bool:
+        """True when there is a connection object and the library says it is up."""
+        iface = self.iface
+        if iface is None:
+            return False
+        ev = getattr(iface, "isConnected", None)
+        try:
+            return ev.is_set() if ev is not None else True
+        except Exception:
+            return True
+
+    def connection_problem(self) -> Optional[str]:
+        """Why the connection should be rebuilt, or None when it looks fine."""
+        if self.iface is None:
+            return None
+        now = utc_ts()
+        if not self.is_connected():
+            if self._down_since is None:
+                self._down_since = now
+        elif self._down_since is not None and self.is_connected():
+            self._down_since = None
+        if self._down_since is not None and now - self._down_since >= CONNECTION_LOST_GRACE_SEC:
+            return f"radio connection down for {now - self._down_since} s"
+        last = max(self.last_rx_ts, self.connected_since)
+        if last and now - last >= CONNECTION_SILENCE_SEC:
+            return f"nothing received from the radio for {(now - last) // 60} min"
+        return None
 
     def connect(self) -> TCPInterface:
         print(f"[GW] Connecting to Meshtastic TCP: {self.host}")
         iface = TCPInterface(hostname=self.host)
         print("[GW] Connected.")
         self.iface = iface
+        self.connected_since = utc_ts()
+        self._down_since = None
         self._resolve_my_id()
         self.seed_nodes_from_iface()
         self._last_node_refresh_ts = 0
@@ -2803,7 +2997,8 @@ class Gateway:
         except Exception:
             nodes = {}
 
-        for node_id, node in nodes.items():
+        # A copy: the radio thread may add a node while we go through the list.
+        for node_id, node in list(nodes.items()):
             if not isinstance(node, dict):
                 continue
             user = node.get("user", {}) if isinstance(node.get("user"), dict) else {}
@@ -2845,7 +3040,8 @@ class Gateway:
         except Exception:
             nodes = {}
 
-        for node_id, node in nodes.items():
+        # A copy: the radio thread may add a node while we go through the list.
+        for node_id, node in list(nodes.items()):
             if not isinstance(node, dict):
                 continue
             user = node.get("user", {}) if isinstance(node.get("user"), dict) else {}
@@ -2869,6 +3065,7 @@ class Gateway:
             )
 
     def on_any_packet(self, packet, interface):
+        self.last_rx_ts = utc_ts()
         try:
             if isinstance(packet, dict):
                 debug_add(packet)
@@ -3013,6 +3210,11 @@ class Gateway:
             ch_i = int(ch) if ch is not None else None
         except Exception:
             ch_i = None
+        if service == "help" or service_enabled(self.db, service):
+            if not service_rate_ok(sender_id, service):
+                log_service_event(self.db, service, sender_id, to_id, (query or service).upper() if service in ("help", "trace") else query,
+                                  "limited", "too many requests from this node, no reply")
+                return
         if service == "help":
             # Always answers (also when the services are switched off).
             log_service_event(self.db, "help", sender_id, to_id, "HELP", "req", "")
@@ -3081,6 +3283,7 @@ class Gateway:
         else:
             builder = SERVICE_REPLY_BUILDERS.get(service)
             reply = builder(query) if builder else f"Unknown service {service}"
+        reply = fit_text(reply)
         try:
             delay = int(get_setting(self.db, METAR_DELAY_KEY, "3") or 3)
         except Exception:
@@ -3319,6 +3522,24 @@ class Gateway:
                 if self.iface is None:
                     self.iface = self.connect()
 
+                # Watchdog: the library reconnects by itself after a clean drop,
+                # but not when the radio is still down at that moment, and a dead
+                # WiFi link can stay silent. Then close and connect again here.
+                problem = self.connection_problem()
+                if problem:
+                    print(f"[GW] reconnecting: {problem}")
+                    try:
+                        debug_add({"ts": iso_now(), "type": "gw", "note": f"reconnecting: {problem}"})
+                    except Exception:
+                        pass
+                    try:
+                        self.iface.close()
+                    except Exception:
+                        pass
+                    self.iface = None
+                    time.sleep(3)
+                    continue
+
                 # even during quiet periods, refresh names/HW + channel map
                 self.refresh_nodes_from_iface()
                 try:
@@ -3347,6 +3568,14 @@ class Gateway:
                     want_ack = bool(to_id)
                     initial_ack = "pending" if want_ack else "na"
                     print(f"[GW] OUTBOX id={row['id']} to={to_id} ch={row_channel} tries={tries} wantAck={want_ack}")
+                    if text_bytes(text) > MAX_TEXT_BYTES:
+                        # The radio would refuse it every time: fail at once, with the reason.
+                        err = f"Message is {text_bytes(text)} bytes; one packet takes at most {MAX_TEXT_BYTES}."
+                        mark_outbox(self.db, row["id"], "failed", tries, err, ack_status="na")
+                        log_outgoing_message(self.db, to_id, row_channel, text, status="failed",
+                                             err=err, channel_name=ch_name)
+                        time.sleep(1)
+                        continue
                     try:
                         pkt = self.send_text(
                             text=text, to_id=to_id, channel=row_channel,
@@ -3372,8 +3601,10 @@ class Gateway:
                         err = str(e)
                         new_status = "failed" if tries >= OUTBOX_MAX_TRIES else "queued"
                         # Hand-off failure — ACK is moot; mark 'na' so UI doesn't show 'pending' forever.
-                        mark_outbox(self.db, row["id"], new_status, tries, err,
-                                    ack_status="na")
+                        # The next try waits 15 s, then 30 s (the radio may be just restarting).
+                        mark_outbox(self.db, row["id"], new_status, tries, err, ack_status="na",
+                                    next_try_ts=(utc_ts() + OUTBOX_RETRY_DELAY_SEC * tries
+                                                 if new_status == "queued" else None))
                         log_outgoing_message(self.db, to_id, row_channel, text, status="failed",
                                              err=err, channel_name=ch_name)
                         print("[GW] Send failed:", err)
@@ -3511,6 +3742,43 @@ def list_guides(doc_dir: str = DOC_DIR) -> List[Dict[str, Any]]:
 # -------------------------
 app = Flask(__name__, template_folder="templates", static_folder="static")
 
+
+@app.before_request
+def _same_origin_posts_only():
+    """Refuse forms and requests that change something (POST) when they come
+    from another web site (cross-site request forgery): without this, any page
+    you visit could send a hidden form to the gateway on your LAN and send mesh
+    messages or change settings. Browsers tell where a form comes from in the
+    Origin header (or Referer); it must be this gateway's own address. Tools
+    like curl send neither and are allowed. Behind a reverse proxy, add its
+    public address to ALLOWED_ORIGINS in local_config.py."""
+    if request.method in ("GET", "HEAD", "OPTIONS"):
+        return None
+    src = request.headers.get("Origin")
+    if not src or src == "null":
+        ref = request.headers.get("Referer")
+        if ref:
+            src = ref
+        elif src == "null":
+            abort(403)
+        else:
+            return None
+    try:
+        parsed = urllib.parse.urlsplit(src)
+        netloc = parsed.netloc.lower()
+    except ValueError:
+        abort(403)
+    allowed = {request.host.lower()}
+    fwd = request.headers.get("X-Forwarded-Host")
+    if fwd:
+        allowed.add(fwd.split(",")[0].strip().lower())
+    allowed.update(urllib.parse.urlsplit(o).netloc.lower() if "://" in o else o.lower()
+                   for o in ALLOWED_ORIGINS)
+    if netloc not in allowed:
+        print(f"[WEB] refused {request.method} {request.path} from {src}")
+        abort(403)
+    return None
+
 DB_CONN = db_connect()
 init_db(DB_CONN)
 TELEM_CONN = telemetry_connect()
@@ -3521,6 +3789,13 @@ gateway = Gateway(HOST, DB_CONN)
 app.jinja_env.globals["node_display"] = node_display
 app.jinja_env.globals["iso_utc"] = iso_utc
 app.jinja_env.globals["app_version"] = APP_VERSION
+app.jinja_env.globals["max_text_bytes"] = MAX_TEXT_BYTES
+# Short notices after a refused form (?err=...), shown at the top of the page.
+app.jinja_env.globals["mg_notices"] = {
+    "too_long": f"The message was not sent: it is longer than {MAX_TEXT_BYTES} bytes, the most one Meshtastic "
+                "packet can carry (ä, ö and å count as two). Please shorten it.",
+    "bad_target": "The message was not sent: the destination is not a node ID like !1a2b3c4d.",
+}
 
 # -------------------------
 # Routes
@@ -3726,13 +4001,15 @@ def broadcast_send():
     back_channel = "all" if back == "all" else ch
     if not text:
         return redirect(url_for("broadcast", channel=back_channel))
+    if text_bytes(text) > MAX_TEXT_BYTES:
+        return redirect(url_for("broadcast", channel=back_channel, err="too_long"))
     ch_name = channel_name_for(DB_CONN, gateway.my_id, ch)
     queue_outbox(DB_CONN, None, ch, text, channel_name=ch_name)
     return redirect(url_for("broadcast", channel=back_channel))
 
 @app.get("/send")
 def send_form():
-    window = request.args.get("window", DEFAULT_ACTIVE_WINDOW)
+    window = normalize_window(request.args.get("window"))
     win_sec = parse_window_to_seconds(window)
     rows = list_active_nodes(DB_CONN, win_sec)
     to_id_prefill = (request.args.get("to_id", "") or "").strip()
@@ -3766,6 +4043,10 @@ def send_post():
         ch = 0
     if not text:
         return redirect(url_for("send_form"))
+    if to_id and not NODE_ID_RE.fullmatch(to_id):
+        return redirect(url_for("send_form", err="bad_target"))
+    if text_bytes(text) > MAX_TEXT_BYTES:
+        return redirect(url_for("send_form", to_id=to_id, err="too_long"))
     if to_id:
         # Direct message: channel index isn't meaningful for the worker,
         # but log the current channel name for reference.
@@ -3777,7 +4058,7 @@ def send_post():
 
 @app.get("/nodes")
 def nodes():
-    window = request.args.get("window", DEFAULT_ACTIVE_WINDOW)
+    window = normalize_window(request.args.get("window"))
     win_sec = parse_window_to_seconds(window)
     # Distance from the gateway's own last known position (as on the map).
     own = None
@@ -3830,7 +4111,10 @@ def chat_with(node_id: str):
     node_id = (node_id or "").strip()
     if not node_id:
         return redirect(url_for("chat_index"))
-    limit = int(request.args.get("limit", str(DEFAULT_CHAT_LIMIT)))
+    try:
+        limit = int(request.args.get("limit", str(DEFAULT_CHAT_LIMIT)))
+    except ValueError:
+        limit = DEFAULT_CHAT_LIMIT
     limit = max(10, min(limit, 2000))
     # Opening the chat acts as "I'm reading this conversation now" — clear
     # the unread state for any DMs from this node so the navbar indicator
@@ -3857,12 +4141,16 @@ def chat_send(node_id: str):
     text = (request.form.get("text", "") or "").strip()
     if not text:
         return redirect(url_for("chat_with", node_id=node_id))
+    if not NODE_ID_RE.fullmatch(node_id):
+        return redirect(url_for("chat_with", node_id=node_id, err="bad_target"))
+    if text_bytes(text) > MAX_TEXT_BYTES:
+        return redirect(url_for("chat_with", node_id=node_id, err="too_long"))
     queue_outbox(DB_CONN, node_id, None, text)
     return redirect(url_for("chat_with", node_id=node_id))
 
 @app.get("/map")
 def map_view():
-    window = request.args.get("window", DEFAULT_ACTIVE_WINDOW)
+    window = normalize_window(request.args.get("window"))
     win_sec = parse_window_to_seconds(window)
     rows = list_nodes_with_position(DB_CONN, win_sec)
     if rows:
@@ -3915,7 +4203,7 @@ def traceroute_view():
                            target=target or (sel["target"]["id"] if sel else ""),
                            all_nodes=all_nodes, my_id=(gateway.my_id or ""),
                            hop_default=hop_default, busy=busy, wait=wait,
-                           connected=(gateway.iface is not None),
+                           connected=gateway.is_connected(),
                            min_interval=TRACEROUTE_MIN_INTERVAL_SEC,
                            msg=(request.args.get("msg", "") or ""))
 
@@ -3952,7 +4240,7 @@ def traceroute_json(tr_id: int):
 
 @app.get("/map/data")
 def map_data():
-    window = request.args.get("window", DEFAULT_ACTIVE_WINDOW)
+    window = normalize_window(request.args.get("window"))
     win_sec = parse_window_to_seconds(window)
     # Track period of the side panel: the number of track points per node in it.
     # With period=1 (a chosen day / time), nodes with a track in it are listed
@@ -4248,7 +4536,7 @@ def debug_clear_post():
 
 @app.get("/status")
 def status_view():
-    connected = gateway.iface is not None
+    connected = gateway.is_connected()
 
     # local node summary from DB
     local = None
@@ -4336,6 +4624,11 @@ def status_view():
         posinfo = {"rows": 0, "nodes": 0, "first_ts": None, "size_bytes": 0, "db_size_bytes": 0,
                    "per_year_bytes": None}
     posinfo["retention_days"] = position_retention_days(DB_CONN)
+    try:
+        msginfo = messages_storage_info(DB_CONN)
+    except Exception:
+        msginfo = {"bc_count": 0, "bc_first": None, "dm_count": 0, "dm_first": None, "log_count": 0,
+                   "tr_count": 0, **msg_retention_days(DB_CONN)}
 
     return render_template(
         "status.html", host=HOST, extra_head="",
@@ -4350,8 +4643,22 @@ def status_view():
         telem=telem, telem_saved=request.args.get("telem_saved"),
         retention_min=TELEMETRY_RETENTION_MIN, retention_max=TELEMETRY_RETENTION_MAX,
         posinfo=posinfo, pos_saved=request.args.get("pos_saved"),
+        msginfo=msginfo, msg_saved=request.args.get("msg_saved"),
+        last_rx_ts=gateway.last_rx_ts or None,
         pos_retention_min=POSITION_RETENTION_MIN, pos_retention_max=POSITION_RETENTION_MAX,
     )
+
+
+@app.post("/status/messages", endpoint="status_messages")
+def status_messages():
+    try:
+        vals = {k: int(request.form.get(k, "")) for k in MSG_RETENTION}
+    except ValueError:
+        return redirect(url_for("status_view", msg_saved="bad") + "#messages")
+    for k, v in vals.items():
+        set_setting(DB_CONN, k, str(max(0, min(MSG_RETENTION[k][1], v))))
+    threading.Thread(target=lambda: messages_prune(DB_CONN), name="messages-prune-now", daemon=True).start()
+    return redirect(url_for("status_view", msg_saved="1") + "#messages")
 
 
 @app.post("/status/positions", endpoint="status_positions")

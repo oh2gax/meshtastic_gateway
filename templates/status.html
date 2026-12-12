@@ -8,6 +8,8 @@
   </h5>
   <div class="toolbar">
     <span class="small text-body-secondary">Host <span class="mono">{{ host }}</span></span>
+    <span class="small text-body-secondary" title="When the gateway last received anything from the radio. If nothing comes for an hour, or the radio connection stays lost for a minute, the gateway reconnects by itself.">
+      Last packet {% if last_rx_ts %}<span class="mono">{{ ui.ts(last_rx_ts, iso_utc(last_rx_ts)) }}</span>{% else %}<span class="dim">—</span>{% endif %}</span>
     <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('traceroute_view') }}"><i class="bi bi-signpost-split"></i> Traceroute</a>
   </div>
 </div>
@@ -85,6 +87,45 @@
         <button class="btn btn-sm btn-outline-danger" type="submit">
           <i class="bi bi-trash3"></i> Remove selected node
         </button>
+      </form>
+    </div></div>
+  </div>
+</div>
+
+<div class="row g-3 mb-3" id="messages">
+  <div class="col-12">
+    <div class="card"><div class="card-body">
+      <div class="card-title-sm">Messages and logs</div>
+      <form method="post" action="{{ url_for('status_messages') }}" class="m-0">
+        <div class="row g-3 align-items-start">
+          {% for key, label, count, first, help in [
+              ('bc_retention_days', 'Broadcast messages', msginfo.bc_count, msginfo.bc_first, 'channel messages, received and sent'),
+              ('dm_retention_days', 'Direct messages', msginfo.dm_count, msginfo.dm_first, 'Inbox, Outbox and Chat'),
+              ('log_retention_days', 'Service log and traceroutes', msginfo.log_count + msginfo.tr_count, none, msginfo.log_count ~ ' service requests, ' ~ msginfo.tr_count ~ ' traceroutes'),
+            ] %}
+          <div class="col-md-4">
+            <label class="form-label small fw-medium mb-1" for="{{ key }}">{{ label }}</label>
+            <div class="input-group input-group-sm" style="max-width: 200px;">
+              <input type="number" class="form-control" id="{{ key }}" name="{{ key }}" min="0" value="{{ msginfo[key] }}" required>
+              <span class="input-group-text">days</span>
+            </div>
+            <div class="form-text">
+              {% if key != 'log_retention_days' %}{{ '{:,}'.format(count).replace(',', ' ') }} {{ help }}{% if first %}, oldest {{ ui.ts(first, iso_utc(first)) }}{% endif %}
+              {% else %}{{ help }}{% endif %}
+              &middot; {% if msginfo[key] %}kept {{ msginfo[key] }} days{% else %}kept for good{% endif %}
+            </div>
+          </div>
+          {% endfor %}
+        </div>
+        <div class="d-flex gap-2 align-items-center flex-wrap mt-2">
+          <button class="btn btn-sm btn-outline-primary" type="submit"><i class="bi bi-check2"></i> Save</button>
+          <span class="form-text m-0">0 = keep everything (the default for messages). Older ones are removed every hour; messages still waiting to be sent always stay.</span>
+        </div>
+        {% if msg_saved == 'bad' %}
+          <div class="alert alert-warning py-1 px-2 mt-2 mb-0 small">Please give whole numbers of days (0 = keep everything).</div>
+        {% elif msg_saved %}
+          <div class="alert alert-success py-1 px-2 mt-2 mb-0 small">Saved. Older messages and log rows are removed in the background.</div>
+        {% endif %}
       </form>
     </div></div>
   </div>

@@ -121,6 +121,12 @@
 </nav>
 
 <main class="container-xl py-4">
+  {% set _err = request.args.get('err') %}
+  {% if _err and _err in mg_notices %}
+    <div class="alert alert-warning d-flex align-items-start gap-2 py-2" role="alert">
+      <i class="bi bi-exclamation-triangle"></i><div>{{ mg_notices[_err] }}</div>
+    </div>
+  {% endif %}
   {% block body %}{% endblock %}
 </main>
 
@@ -459,15 +465,26 @@
   })();
 </script>
 <script>
-  // Character counters for message boxes (Meshtastic payload is ~240 bytes).
+  // Byte counters for message boxes: one Meshtastic packet takes at most
+  // {{ max_text_bytes }} bytes of text (ä, ö and å take two). Over that, the
+  // form's send button is disabled.
   (function () {
+    var MAX = {{ max_text_bytes|int }};
     document.querySelectorAll('textarea[data-counter]').forEach(function (ta) {
       var out = document.getElementById(ta.getAttribute('data-counter'));
       if (!out) return;
+      var form = ta.closest('form');
+      var buttons = form ? form.querySelectorAll('button[type="submit"]') : [];
       function upd() {
         var bytes = new TextEncoder().encode(ta.value).length;
-        out.textContent = bytes + ' / 240 bytes';
-        out.classList.toggle('text-danger', bytes > 240);
+        var over = bytes > MAX;
+        out.textContent = bytes + ' / ' + MAX + ' bytes' + (over ? ' – too long by ' + (bytes - MAX) : '');
+        out.classList.toggle('text-danger', over);
+        ta.classList.toggle('is-invalid', over);
+        buttons.forEach(function (b) {
+          b.disabled = over;
+          b.title = over ? 'The message is too long for one packet' : '';
+        });
       }
       ta.addEventListener('input', upd); upd();
     });

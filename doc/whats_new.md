@@ -6,6 +6,12 @@ version shown in the navigation bar.
 
 ## v.12122026 — Track history by day, telemetry graphs, smooth auto-refresh, GNU GPL v3
 
+- **Safer page** — forms sent from other web sites are now refused, so a page you happen to visit cannot send messages or change settings through the gateway; and a crafted link can no longer run its own script on the Map page.
+- **233 bytes per message** — the counter now shows the real limit of one packet (233 bytes, ä and ö count as two) and the send button waits until the text fits. Before, messages of 234–240 bytes failed.
+- **Steadier radio link** — the gateway reconnects by itself when the radio stays lost for a minute or nothing is heard for an hour, the Status badge shows the real state, and *Last packet* tells when the radio was last heard. A rare needless reconnect while the node list was being read is fixed.
+- **Flood protection for services** — the same command from the same node gets an answer at most once a minute (six answers per node in ten minutes); the rest are logged as *limited* and cost no airtime.
+- **Keep messages as long as you like** — the Status page sets how long broadcasts, direct messages and the service log are kept (messages: for good by default).
+- **Small fixes** — a failed send is tried again after 15 and 30 seconds instead of at once; a wrong address no longer gives an error page.
 - **Tracks of any day** — the Map has a new *Tracks* panel. *Last* shows the last 15 minutes to 30 days (1 hour by default) and grows live; *Day / time* shows a chosen day and time range from the calendar, for example yesterday 12:00–15:00. Each ticked node gets its own colour, with a hollow circle at the start, a filled one at the end and dots in between that tell when the node was there. The panel shows the positions and kilometres of each track; the list shows how many positions each node has in the chosen time.
 - **30 days of positions** — the position history is now kept by time: 30 days by default, adjustable on the Status page (before: the newest 2 000 positions of each node). Positions that were stored twice are cleaned up once.
 - **One-click theme** — the theme button now switches with each click: Auto → Light → Dark.
@@ -16,7 +22,7 @@ version shown in the navigation bar.
 - **Auto-refresh without flicker** — Active Nodes, Outbox, Chat and Broadcast no longer reload the whole page. The gateway is asked in the background and only the list is updated, and only when something has changed, so the page does not blink and keeps its sort order and scroll position. While a menu (such as the traceroute ▾) is open or you are reading a tooltip, the update waits a moment. In Chat and Broadcast you can keep typing while new messages come in, and the list stays at the newest message if you were there.
 
 - **New license** — Meshtastic Gateway is now licensed under the **GNU General Public License v3** (before: MIT), the same license as the Meshtastic Python library it is built on. You may still use, study, change and share it, also commercially; a work based on it must also be shared under the GPLv3 with its source code. *About* shows the copyright and the license, and the README tells how to credit the project.
-- **User guide 1.13** — map tracks by day and time, position history, the theme button, and the telemetry graphs.
+- **User guide 1.14** — the fixes above, map tracks by day and time, position history, the theme button, and the telemetry graphs.
 
 ## v.16112026 — Traceroute: see the path to any node, on the page and on the map
 

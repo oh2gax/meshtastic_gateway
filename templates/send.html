@@ -32,7 +32,7 @@
 
       <div class="mb-3">
         <label class="form-label fw-medium">Message</label>
-        <textarea class="form-control" name="text" rows="3" maxlength="240" required data-counter="sendCount"></textarea>
+        <textarea class="form-control" name="text" rows="3" maxlength="{{ max_text_bytes }}" required data-counter="sendCount"></textarea>
         <div class="char-count" id="sendCount"></div>
       </div>
 

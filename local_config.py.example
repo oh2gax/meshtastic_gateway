@@ -22,6 +22,10 @@ HOST = "192.168.1.197"
 # Empty / left out = telemetry.db next to DB_PATH.
 # TELEMETRY_DB_PATH = "./telemetry.db"
 
+# Forms are accepted only from the gateway's own pages. Behind a reverse proxy
+# with another host name, list the public address(es) here.
+# ALLOWED_ORIGINS = ["https://mesh.example.org"]
+
 # WSPR Logger used by the "cmd wspr" service (public JSON API).
 # WSPR_API_BASE = "https://wspr.oh2gax.org"
 # WSPR_TYPICAL_DAYS = 7

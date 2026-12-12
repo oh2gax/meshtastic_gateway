@@ -236,6 +236,7 @@
   });
 
   // ---- Focus on one node (/map?focus=!xxxxxxxx, e.g. from Active Nodes) ----
+  const MAP_WINDOW = {{ window|tojson }};
   const FOCUS = {{ focus|default("")|tojson }};
   let focusDone = false;
   function focusNode(nodes) {
@@ -245,7 +246,7 @@
     if (!n) {
       const el = document.getElementById("trLegend");
       el.innerHTML = `<div class="d-flex justify-content-between gap-2"><span><i class="bi bi-info-circle"></i> ${esc(FOCUS)} has no position in this time window.</span>
-        <a href="/map?window={{ window }}" class="btn-close" style="font-size:.6rem" title="Close"></a></div>`;
+        <a href="/map?window=${encodeURIComponent(MAP_WINDOW)}" class="btn-close" style="font-size:.6rem" title="Close"></a></div>`;
       el.style.display = "";
       return;
     }
@@ -318,7 +319,7 @@
 
   async function refreshMarkersAndList() {
     const q = trackQuery();
-    q.set("window", {{ window|tojson }});
+    q.set("window", MAP_WINDOW);
     if (trk.mode === "period") q.set("period", "1");
     const res = await fetch("/map/data?" + q.toString(), {cache:"no-store"});
     const data = await res.json();
@@ -611,7 +612,7 @@
     el.innerHTML = `
       <div class="d-flex justify-content-between align-items-center gap-2 mb-1">
         <b><i class="bi bi-signpost-split"></i> Traceroute to ${esc(t.target.name)}</b>
-        <a href="/map?window={{ window }}" class="btn-close" title="Clear the route" style="font-size:.6rem"></a>
+        <a href="/map?window=${encodeURIComponent(MAP_WINDOW)}" class="btn-close" title="Clear the route" style="font-size:.6rem"></a>
       </div>
       <div><span style="color:#f97316">━━</span> towards: <span class="mono">${chain(t.towards)}</span></div>
       ${t.back.length ? `<div><span style="color:#8b5cf6">╍╍</span> back: <span class="mono">${chain(t.back)}</span></div>` : ""}

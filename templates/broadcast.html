@@ -75,7 +75,7 @@
       <input type="hidden" name="channel" value="{{ selected_channel }}">
     {% endif %}
     <div class="flex-grow-1">
-      <textarea class="form-control" name="text" rows="2" maxlength="240" required
+      <textarea class="form-control" name="text" rows="2" maxlength="{{ max_text_bytes }}" required
                 placeholder="Broadcast{% if not all_view %} on {{ selected_label }}{% else %} on the chosen channel{% endif %}" data-counter="bcCount"></textarea>
       <div class="char-count" id="bcCount"></div>
     </div>

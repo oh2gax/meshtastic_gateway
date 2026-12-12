@@ -43,7 +43,7 @@
 \pagestyle{fancy}
 \fancyhf{}
 \fancyhead[L]{\small\itshape Meshtastic Gateway --- how to read and use the web page}
-\fancyhead[R]{\small\itshape User guide, version 1.13 --- December 2026}
+\fancyhead[R]{\small\itshape User guide, version 1.14 --- December 2026}
 \fancyfoot[C]{\small\thepage}
 \renewcommand{\headrulewidth}{0.3pt}
 \hypersetup{pdftitle={Meshtastic Gateway - User guide},pdfauthor={Otso Laakso, OH2GAX}}
@@ -69,7 +69,7 @@
 \begin{document}
 \thispagestyle{plain}
 \begin{center}
-{\small Meshtastic Gateway project \quad$\cdot$\quad User guide, version 1.13 \quad$\cdot$\quad 12 December 2026}\par\vspace{10pt}
+{\small Meshtastic Gateway project \quad$\cdot$\quad User guide, version 1.14 \quad$\cdot$\quad 12 December 2026}\par\vspace{10pt}
 {\LARGE\bfseries Meshtastic Gateway}\par\vspace{5pt}
 {\large\bfseries How to read and use the web page:\\ nodes, messages, the map, services and the gateway itself}\par\vspace{8pt}
 {\normalsize Otso Laakso (OH2GAX)}\par
@@ -139,7 +139,7 @@ Section~\ref{sec:mesh} explains Meshtastic as far as needed to read the page; Se
 \item keeps the last 300 packets in raw form for the Debug page.
 \end{itemize}
 
-\lead{Sending.} Messages you write are first put in a queue, the \emph{outbox}. The gateway hands them to the radio one at a time, about one per second, and then follows the ACK. If the radio cannot be reached, the gateway reconnects by itself every few seconds.
+\lead{Sending.} Messages you write are first put in a queue, the \emph{outbox}. The gateway hands them to the radio one at a time, about one per second, and then follows the ACK. If the radio cannot be reached, the gateway reconnects by itself every few seconds. It also reconnects when the radio stays lost for a minute, or when nothing at all has been heard from it for an hour.
 
 \lead{Services.} When a node sends a service command as a direct message, the gateway fetches the answer from the internet and sends it back as a DM. This happens in the background, so the radio keeps receiving while the answer is fetched.
 
@@ -237,7 +237,7 @@ Ack & Meaning \\
 
 \lead{Hops of the acknowledgement.} The hops next to a \ackY{} tell how far the \emph{answer} travelled; the way back may differ from the way there (a traceroute, Section~\ref{sec:trace}, shows both). Messages sent before version v.16112026 and acknowledgements from nodes with old firmware show just \ackY. A relay that is heard passing the message on \emph{after} the real acknowledgement does not turn a \ackY{} back into an \ackS.
 
-If the gateway cannot hand a message to the radio (for example while the WiFi link is down), it tries again, up to three times; the reason is then shown in red under the row. The red bin removes a row from the list.
+If the gateway cannot hand a message to the radio (for example while the WiFi link is down), it tries again after 15 and then 30 seconds, three times in all; the reason is then shown in red under the row. A message too long for one packet fails at once, with that reason. The red bin removes a row from the list.
 
 \section{Chat}\label{sec:chat}
 \fig{chat.jpg}{1.0}{A chat with \emph{Harbour Relay}. Its messages are on the left with the hops, the gateway's on the right with the delivery mark.}
@@ -248,7 +248,7 @@ The Chat page shows the direct messages exchanged with one node as a conversatio
 \item Choose the node from the \textbf{node list} at the top right; every node the gateway knows is in it. You can also open a chat from any \ui{Chat} link or button in the Inbox, Outbox or Active Nodes.
 \item The node's messages are on the left with the time and the number of hops; your messages are on the right with their delivery mark (\ackY, \ackS, \dots, Section~\ref{sec:outbox}) and, for \ackY, the hops of the acknowledgement.
 \item \ui{20 / 100 / 500} sets how many messages are shown.
-\item Write in the box at the bottom and press \ui{Send}. The counter under the box shows how many of the 240 bytes you have used (letters such as ä and ö take two bytes).
+\item Write in the box at the bottom and press \ui{Send}. The counter under the box shows how many of the 233 bytes of one packet you have used (letters such as ä and ö take two bytes); over that, the counter turns red and \ui{Send} is not available until the text is shorter.
 \item Opening a chat marks the node's messages as read.
 \end{itemize}
 
@@ -272,7 +272,7 @@ The Send form writes a new message.
 \begin{itemize}[leftmargin=1.2em]
 \item \ui{Destination}: \ui{BROADCAST} or one of the nodes heard in the last two hours, with its signal. When the form was opened with \ui{Reply} or \ui{Send} for a particular node, that node is always in the list and already selected, even if it has not been heard recently.
 \item \ui{Broadcast channel} is used only for a broadcast; for a direct message it is dimmed and ignored.
-\item \ui{Message}: up to 240 bytes; the counter shows how many are used.
+\item \ui{Message}: up to 233 bytes, the most one packet carries (ä and ö count as two); the counter shows how many are used and the button is not available while the text is too long.
 \item \ui{Queue message} puts the message in the outbox and opens the Outbox, where you can follow it.
 \end{itemize}
 
@@ -358,6 +358,8 @@ Command & Reply \\
 \end{tabularx}
 \end{center}
 
+\lead{Flood protection.} The same command from the same node is answered at most once a minute, and one node gets at most six answers in ten minutes. Further requests get no reply, so no airtime is used, and the log shows them as \ui{limited}. This keeps a node that repeats a command, or a stuck script, from filling the channel.
+
 \subsection{\texttt{cmd wspr} --- WSPR propagation on the mesh}
 The OH2GAX WSPR Logger (\url{https://wspr.oh2gax.org}) follows a 200\,mW WSPR beacon on 20\,m in a car and counts the receiving stations around the world that hear it. \cmd{cmd wspr} brings its present reading to the mesh in one message:
 
@@ -388,13 +390,15 @@ When nobody has heard the beacon for an hour the reply is \cmd{No propagation}, 
 \section{Status and maintenance}\label{sec:status}
 \fig{status.jpg}{1.0}{The Status page: connection, the gateway's own node, maintenance and the live data from the radio.}
 
-\lead{Connection.} The green \ui{connected} badge means the gateway has a link to the radio; \ui{disconnected} in red means it is trying to reconnect (it does so by itself every few seconds). The radio's IP address is next to it.
+\lead{Connection.} The green \ui{connected} badge means the gateway has a working link to the radio; \ui{disconnected} in red means the link is down and the gateway is reconnecting (it does so by itself). Next to it are the radio's IP address and \ui{Last packet}, the time anything was last received from the radio. If the link stays down for a minute, or nothing at all comes for an hour, the gateway closes the connection and connects again.
 
 \lead{Local node} is the gateway's own radio as stored in the database: names, hardware, MAC address and position.
 
 \lead{Remove unknown nodes.} A node that has never sent its names (shown only by its ID) is usually far away: its traffic was relayed to you but its NodeInfo never was. The gateway removes such nodes automatically when they have not been heard for 24 hours (it checks every 30 minutes), both from its database and from the radio's own node list. \ui{Remove unknown nodes now} does it at once, whatever their age.
 
 \lead{Remove specific node} removes one chosen node from the database and from the radio's node list, for example an old test node. The gateway's own node is never offered. A node that is still on the air comes back the next time it is heard.
+
+\lead{Messages and logs} sets how long broadcasts, direct messages, and the service log with the traceroute history are kept. 0~days keeps everything, which is the default for messages; the log and traceroutes are kept for 365~days. Each box tells how many there are and the oldest. Messages still waiting to be sent are never removed.
 
 \lead{Position history} tells how many positions are stored for the map tracks, how much space they take and the oldest one. \ui{Keep positions for} sets how long they are kept: 30~days by default, anything from 1 to 3650. Older positions are removed automatically every hour (the first time 10~minutes after a start, so there is time to change the setting); after a shorter setting they are removed at once.
 
@@ -489,6 +493,7 @@ cd \textasciitilde/meshtastic\_gateway \&\& ./update.sh & Update to the newest v
 \begin{itemize}[leftmargin=1.2em]
 \item \textbf{The gateway hears what its radio hears.} A node that is out of reach of the radio and of every relay is not in the list, and its broadcasts are not on the page.
 \item \textbf{RSSI and SNR are measured on the last hop.} For a node heard over hops they describe the relay. The page shows the node's own values from the last time it was heard directly, and grey values when it never was (Section~\ref{sec:nodes}). The Inbox and Broadcast pages show the signal of each message as received, so there it is the last hop's.
+\item \textbf{The page is for your own network.} It has no password: anyone who can open it can send messages through your radio, so keep it on your home network or behind a password-protected proxy or VPN. Forms sent from other web sites are refused, so a page you happen to visit cannot use the gateway behind your back.
 \item \textbf{\ackS{} is not a failure} and \ackY{} needs an answer from the destination itself (Section~\ref{sec:outbox}).
 \item \textbf{Names arrive later than packets.} A new node is shown by its ID until its NodeInfo is heard; nameless nodes are cleaned away after 24 hours.
 \item \textbf{One connection at a time.} The radio's WiFi interface normally serves only one client: while the gateway is connected, the Meshtastic app cannot use the radio over WiFi. On these ESP32 radios Bluetooth is switched off while WiFi is on, so the app has to wait or use another node.

@@ -88,8 +88,8 @@
         <td class="mono small">{{ (r['query'] or '')|upper }}</td>
         <td>
           {% set st = r['status'] %}
-          <span class="badge rounded-pill {% if st == 'ok' %}text-bg-success{% elif st == 'fail' %}text-bg-danger{% elif st == 'queued' %}text-bg-info{% elif st == 'off' %}text-bg-warning{% else %}text-bg-light border{% endif %}"
-                title="{% if st == 'req' %}request received{% elif st == 'ok' %}answered{% elif st == 'queued' %}radio not reachable, reply waits in the outbox{% elif st == 'off' %}service switched off, no reply{% else %}failed{% endif %}">{{ st }}</span>
+          <span class="badge rounded-pill {% if st == 'ok' %}text-bg-success{% elif st == 'fail' %}text-bg-danger{% elif st == 'queued' %}text-bg-info{% elif st == 'off' %}text-bg-warning{% elif st == 'limited' %}text-bg-secondary{% else %}text-bg-light border{% endif %}"
+                title="{% if st == 'req' %}request received{% elif st == 'ok' %}answered{% elif st == 'queued' %}radio not reachable, reply waits in the outbox{% elif st == 'off' %}service switched off, no reply{% elif st == 'limited' %}too many requests from this node, no reply (flood protection){% else %}failed{% endif %}">{{ st }}</span>
         </td>
         <td class="mono small text-break">{{ r['note'] or '' }}</td>
       </tr>

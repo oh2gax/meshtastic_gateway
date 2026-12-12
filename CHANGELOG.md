@@ -8,7 +8,38 @@ User-facing notes are in `doc/whats_new.md` (shown in the What's new window).
 
 ## [2026-12-12]
 
+### Security
+- **CSRF:** `before_request` hook `_same_origin_posts_only()` refuses POSTs whose `Origin` (or, without it,
+  `Referer`) host is not the request's `Host` / `X-Forwarded-Host` / `ALLOWED_ORIGINS` (new `local_config`
+  option); `Origin: null` without a Referer is refused; requests with neither header (curl) pass.
+  Verified with a page served from another address: 403 now, setting changed before.
+- **Reflected XSS on the Map:** `?window=` was written into JS template literals unchecked
+  (`/map?focus=!00000000&window=${…}` ran script). `normalize_window()` limits it to 2h/6h/1d/1w/1m in all
+  routes, and the template uses `MAP_WINDOW = {{ window|tojson }}` with `encodeURIComponent`.
+
+### Fixed
+- Message length: the library refuses texts over `DATA_PAYLOAD_LEN` = 233 bytes, the UI allowed 240.
+  `MAX_TEXT_BYTES = 233`; counter and `maxlength` use it and disable the form's submit buttons when over;
+  `/send`, `/chat/<id>/send`, `/broadcast/send` refuse with `?err=too_long` (notice in `base.html` from
+  `mg_notices`); the Outbox worker fails over-long rows at once; service replies pass `fit_text()`.
+- `seed_nodes_from_iface` / `refresh_nodes_from_iface` iterated the library's live `iface.nodes` dict; a node
+  added by the receive thread meanwhile raised `RuntimeError` and tore down the connection. Now a `list()` copy.
+- Connection state: `Gateway.is_connected()` uses the library's `isConnected`; subscribes to
+  `meshtastic.connection.lost/established`; watchdog `connection_problem()` reconnects after
+  `CONNECTION_LOST_GRACE_SEC` (60 s) down or `CONNECTION_SILENCE_SEC` (1 h) without packets. Status badge uses
+  the real state and shows *Last packet* (`last_rx_ts`).
+- `/chat/<id>?limit=abc` gave a 500; `/send` and chat accepted any destination (now `!xxxxxxxx` only,
+  `?err=bad_target`).
+- Outbox retries waited only the 1 s loop pause; new column `next_try_ts` (migration), retries after 15 s and 30 s.
+
 ### Added
+- Service flood protection: `service_rate_ok()` — the same service from the same node at most once per
+  `SERVICE_COOLDOWN_SEC` (60 s), at most `SERVICE_NODE_MAX` (6) answers per node per 10 min; over the limit no
+  reply, logged as `limited` (grey badge on the Services page).
+- Retention for messages and logs: settings `bc_retention_days`, `dm_retention_days` (default 0 = keep) and
+  `log_retention_days` (default 365) on the Status page (*Messages and logs* card, `/status/messages`);
+  `messages_prune()` in the hourly retention loop (broadcasts by `BROADCAST_SQL`, DMs, their Outbox rows except
+  queued ones, `service_log`, finished traceroutes).
 - **Map tracks by day and time.** *Tracks* panel on the Map: *Last* (15 min … 30 d, default 60 min, live) or
   *Day / time* (date + from/to time in the zone of the UTC/Local switch; end before start = over midnight).
   `/map/tracks?ids=…&minutes=N` or `&from=&to=` (epoch; `n=` still accepted) returns per node
@@ -68,7 +99,7 @@ User-facing notes are in `doc/whats_new.md` (shown in the What's new window).
   (how to credit the project when building on it, and the GPLv3 obligations in short); new `CITATION.cff`
   (GitHub "Cite this repository").
 - About window: a *License* row with the copyright and GNU GPL v3 (was "MIT License").
-- User guide 1.13: map tracks by day / time, position history, theme button; new *Telemetry graphs* section; auto-refresh and license note updated.
+- User guide 1.14: 233-byte limit, connection watchdog and *Last packet*, flood protection, *Messages and logs*, security note; map tracks by day / time, position history, theme button; new *Telemetry graphs* section; auto-refresh and license note updated.
 
 ---
 

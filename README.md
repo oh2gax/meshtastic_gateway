@@ -276,6 +276,14 @@ Graphs are drawn with [uPlot](https://github.com/leeoniya/uPlot) (MIT), loaded f
 
 Basic status of the gateway and the Meshtastic device it's connected to (connection state, local node summary, best-effort live node info), plus a *Maintenance* card, a *Position history* card (number and size of the stored positions, how long they are kept — default 30 days) and a *Telemetry storage* card (size of `telemetry.db`, how long telemetry is kept — default 365 days).
 
+#### Connection
+
+The badge shows the real state of the radio link as the Meshtastic library reports it, and *Last packet* when anything was last received. The library reconnects by itself after a clean drop; if the link stays down for a minute anyway (for example the radio was still rebooting when the library tried), or nothing at all is received for an hour (a silently dead WiFi link), the gateway closes the connection and connects again (`[GW] reconnecting: …` in the log).
+
+#### Messages and logs
+
+How long broadcasts, direct messages (with their Outbox rows), and the service log with the traceroute history are kept, in days; `0` keeps everything, which is the default for messages; the log and traceroutes default to 365 days. Older rows are removed every hour; queued messages always stay. Each field shows how many rows there are and the oldest.
+
 #### Maintenance — Remove unknown nodes
 
 Meshtastic radios can pick up the *node number* of a remote node from any packet, but the human-readable name and hardware information only arrive with that node's *NodeInfo* broadcast. If the gateway hears traffic from a distant node but never receives its NodeInfo, the entry sits in the Active Nodes list with no name (the Android app shows it as "unknown"). These can accumulate over time and are usually not actionable.
@@ -297,7 +305,7 @@ This action is also subject to the same caveat as the unknown cleanup: a node th
 
 ### Services
 
-The Services page has a card for each service — **METAR, TAF, Solar, WSPR and Traceroute** — with its own on/off switch, the command, a description, the data source and the number of requests today. An **All services** switch turns every service off at once (the individual switches keep their positions), and all services share one reply-delay setting. A command for a service that is switched off gets no reply, but is logged with the status `off`. Replies are prepared on a background thread, so fetching the data never holds up the radio. Currently implemented commands (sent to the gateway as private direct messages):
+The Services page has a card for each service — **METAR, TAF, Solar, WSPR and Traceroute** — with its own on/off switch, the command, a description, the data source and the number of requests today. An **All services** switch turns every service off at once (the individual switches keep their positions), and all services share one reply-delay setting. A command for a service that is switched off gets no reply, but is logged with the status `off`. **Flood protection:** the same command from the same node is answered at most once a minute, and one node gets at most 6 answers in 10 minutes; requests over that get no reply (no airtime) and are logged as `limited`. Replies are prepared on a background thread, so fetching the data never holds up the radio. Currently implemented commands (sent to the gateway as private direct messages):
 
 - **`wx <ICAO>`** — replies with the latest METAR for that airport. Any four-letter ICAO code worldwide works (e.g. `wx efhk` for Helsinki-Vantaa, `wx kjfk` for JFK). Source: NOAA TGFTP.
 - **`taf <ICAO>`** — replies with the latest TAF (Terminal Aerodrome Forecast). The leading `TAF EFHK` keyword is stripped to save bytes (you already know the ICAO from your query) but the issuance timestamp (`ddhhmmZ`) is kept so you can see when the forecast was generated. Same source. TAF replies are truncated to fit one Meshtastic packet (~220 chars); trailing characters that don't fit are dropped and an `…` is appended.
@@ -317,6 +325,8 @@ Service-command messages (e.g. `wx EFHK`, `taf EFHK`, `cmd solar`, `cmd wspr`) a
 ### Send a direct message
 
 Use the web UI's *Send* page for one-off messages, or the *Chat* page (via the navbar button or any per-row *Chat* link) for an ongoing thread with a specific node. ACK status appears in the Outbox column and inline next to each outgoing chat line.
+
+A message can be at most **233 bytes** — the most one Meshtastic packet carries (`DATA_PAYLOAD_LEN`); ä, ö and å take two bytes. The counter under each message box shows the bytes used; when the text is too long it turns red and the send button is disabled. The server checks it too (a too-long message is not queued, and the page says why), the Outbox worker fails such a row at once with the reason instead of retrying, and service replies are shortened to fit. If the radio cannot take a message, the Outbox tries again after 15 s and 30 s (three tries in all) before marking it failed.
 
 ### Theme (Auto / Light / Dark)
 
@@ -410,7 +420,10 @@ The database holds private messages and position history, so it is listed in `.g
 
 ## Security notes
 
-The web UI has no authentication by default. If exposed beyond your LAN, put it behind a reverse proxy with authentication, or bind it to `127.0.0.1` and access it through an SSH tunnel.
+The web UI has no authentication by default: anyone who can open it can send messages through your radio. Keep it on your own network; if it must be reachable from outside, put it behind a reverse proxy with authentication or a VPN (e.g. Tailscale), or bind it to `127.0.0.1` and use an SSH tunnel.
+
+- **Cross-site forms are refused.** Every request that changes something (POST) must come from the gateway's own pages: the browser's `Origin` (or `Referer`) header has to match the address the page was opened with, otherwise the gateway answers *403 Forbidden* and logs `[WEB] refused …`. This stops a web page you happen to visit from sending a hidden form to the gateway on your LAN (sending messages, changing settings, removing nodes). Tools like `curl` send no such header and still work. Behind a reverse proxy that changes the host name, the `X-Forwarded-Host` header is accepted too; otherwise list the public address in `ALLOWED_ORIGINS` in `local_config.py`, e.g. `ALLOWED_ORIGINS = ["https://mesh.example.org"]`.
+- **Values from the address are checked** before they are used on a page (e.g. the time window must be one of `2h 6h 1d 1w 1m`), and everything that comes from the mesh (names, messages) is escaped.
 
 
 ## License

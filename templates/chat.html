@@ -55,7 +55,7 @@
   </div>
   <form method="post" action="{{ url_for('chat_send', node_id=node_id) }}" class="composer m-0">
     <div class="flex-grow-1">
-      <textarea class="form-control" name="text" rows="2" maxlength="240" required
+      <textarea class="form-control" name="text" rows="2" maxlength="{{ max_text_bytes }}" required
                 placeholder="Message to {{ title }}" data-counter="chatCount"></textarea>
       <div class="char-count" id="chatCount"></div>
     </div>

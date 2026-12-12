@@ -2189,6 +2189,58 @@ def node_position(conn: sqlite3.Connection, node_id: Optional[str]) -> Optional[
     return None
 
 
+# A MAC that is all zeros (or missing) says nothing about the device.
+_NO_MAC = {"", "AAAAAAAA", "AAAAAAAAAAAA", "000000000000", "00:00:00:00:00:00"}
+
+
+def node_id_links(conn: sqlite3.Connection) -> Dict[str, Dict[str, List[Dict[str, Any]]]]:
+    """Earlier and later node IDs of the same device.
+
+    Firmware 2.8 derives the node number from the node's public key instead of
+    the MAC address, so an update gives a device a new ID and the mesh sees a
+    new node. Two IDs are taken as one device when they report the same MAC
+    address AND the same long or short name (some boards share a default MAC,
+    so the MAC alone is not enough); the one heard most recently is current.
+    Returns {node_id: {"newer": [...], "older": [...]}} only for IDs that have
+    such a partner; each entry is {node_id, name, last_seen_ts, last_seen_iso}."""
+    with DB_LOCK:
+        rows = conn.execute("""
+            SELECT node_id, long_name, short_name, macaddr, last_seen_ts, last_seen_iso
+            FROM nodes WHERE macaddr IS NOT NULL AND macaddr != ''""").fetchall()
+    by_mac: Dict[str, List[Any]] = {}
+    for r in rows:
+        if (r[3] or "").strip() in _NO_MAC:
+            continue
+        by_mac.setdefault(r[3], []).append(r)
+    out: Dict[str, Dict[str, List[Dict[str, Any]]]] = {}
+    for group in by_mac.values():
+        if len(group) < 2:
+            continue
+        for a in group:
+            mates = [b for b in group if b[0] != a[0] and (
+                ((a[1] or "").strip() and (a[1] or "").strip() == (b[1] or "").strip()) or
+                ((a[2] or "").strip() and (a[2] or "").strip() == (b[2] or "").strip()))]
+            if not mates:
+                continue
+            entry: Dict[str, List[Dict[str, Any]]] = {"newer": [], "older": []}
+            for b in sorted(mates, key=lambda x: x[4] or 0, reverse=True):
+                info = {"node_id": b[0], "name": node_display(b[1], b[2], b[0]),
+                        "last_seen_ts": b[4], "last_seen_iso": b[5]}
+                entry["newer" if (b[4] or 0) > (a[4] or 0) else "older"].append(info)
+            out[a[0]] = entry
+    return out
+
+
+def newer_node_ids(conn: sqlite3.Connection) -> Dict[str, str]:
+    """{old ID: the device's current ID} for IDs that a device no longer uses."""
+    try:
+        links = node_id_links(conn)
+    except Exception as e:
+        print(f"[DB] node id links: {e}")
+        return {}
+    return {k: v["newer"][0]["node_id"] for k, v in links.items() if v["newer"]}
+
+
 def positions_oldest_ts(conn: sqlite3.Connection) -> Optional[int]:
     with DB_LOCK:
         r = conn.execute("SELECT MIN(ts) FROM positions").fetchone()
@@ -4731,6 +4783,7 @@ def nodes():
     except Exception:
         telem_ids = set()
     return render_template("nodes.html", host=HOST, extra_head="", rows=rows, window=window,
+                           newer_ids=newer_node_ids(DB_CONN),
                            hop_default=hop_default, my_id=(gateway.my_id or ""),
                            own_pos_known=own is not None, telem_ids=telem_ids)
 
@@ -4850,7 +4903,11 @@ def node_view(node_id: str):
         hop_default = int(get_setting(DB_CONN, TRACEROUTE_HOPS_KEY, str(TRACEROUTE_DEFAULT_HOPS)))
     except (TypeError, ValueError):
         hop_default = TRACEROUTE_DEFAULT_HOPS
-    return render_template("node.html", host=HOST, extra_head="", n=node, node_id=node_id,
+    try:
+        id_links = node_id_links(DB_CONN).get(node_id) or {"newer": [], "older": []}
+    except Exception:
+        id_links = {"newer": [], "older": []}
+    return render_template("node.html", host=HOST, extra_head="", n=node, node_id=node_id, id_links=id_links,
                            name=node_display(node.get("long_name"), node.get("short_name"), node_id),
                            my_id=my_id, distance_km=dist, role=role, counts=counts, bcasts=bcasts, svc=svc,
                            dms=dms, traces=traces, neigh=neigh, has_telem=has_telem, hop_default=hop_default,
@@ -5003,6 +5060,7 @@ def map_data():
 
     now_ts = utc_ts()
     RECENT_SEC = 15 * 60  # mark green if heard within last 15 minutes
+    newer_ids = newer_node_ids(DB_CONN)
 
     nodes = []
     for r in rows:
@@ -5049,6 +5107,7 @@ def map_data():
             "direct_ts": r["direct_ts"],
             "track_pts": counts.get(r["node_id"], 0),
             "in_window": (last_seen_ts or 0) >= now_ts - win_sec,
+            "newer_id": newer_ids.get(r["node_id"]),
         })
     home = [own_lat, own_lon] if own_lat is not None and own_lon is not None else None
     return jsonify({"nodes": nodes, "t0": t0, "t1": t1, "home": home})

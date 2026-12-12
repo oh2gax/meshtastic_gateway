@@ -30,6 +30,15 @@
   </div>
 </div>
 
+{% if id_links.newer %}{% set nw = id_links.newer[0] %}
+<div class="alert alert-info d-flex align-items-start gap-2 py-2" role="note">
+  <i class="bi bi-arrow-right-circle"></i>
+  <div>This device now uses a new ID: <a href="{{ url_for('node_view', node_id=nw.node_id) }}" class="fw-semibold">{{ nw.name }} <span class="mono">{{ nw.node_id }}</span></a>,
+    last heard {{ ui.ts(nw.last_seen_ts, nw.last_seen_iso) if nw.last_seen_ts else '—' }}.
+    <span class="dim">Firmware 2.8 and later derives the node ID from the node's key instead of its MAC address, so an update gives a device a new ID.
+    What was heard under the new ID is on its page; this page keeps the history from before.</span></div>
+</div>
+{% endif %}
 <div class="row g-3 mb-3">
   <div class="col-xl-4">
     <div class="card h-100"><div class="card-body">
@@ -38,6 +47,15 @@
         <dt class="col-5">Long name</dt><dd class="col-7">{{ n.long_name or '—' }}</dd>
         <dt class="col-5">Short name</dt><dd class="col-7">{{ n.short_name or '—' }}</dd>
         <dt class="col-5">Node number</dt><dd class="col-7 mono">{{ node_num }}</dd>
+        {% if id_links.older %}
+        <dt class="col-5" title="IDs the same device (same MAC address and name) used before, e.g. before a firmware update">Earlier ID</dt>
+        <dd class="col-7 mono">
+          {% for o in id_links.older %}
+          <div><a href="{{ url_for('node_view', node_id=o.node_id) }}" title="The history from before is on that page">{{ o.node_id }}</a>
+            <span class="dim">until {{ ui.ts(o.last_seen_ts, o.last_seen_iso) if o.last_seen_ts else '—' }}</span></div>
+          {% endfor %}
+        </dd>
+        {% endif %}
         <dt class="col-5">Hardware</dt><dd class="col-7 mono">{{ n.hw_model or '—' }}</dd>
         <dt class="col-5">Last heard</dt><dd class="col-7 mono">{{ ui.ts(n.last_seen_ts, n.last_seen_iso) if n.last_seen_ts else '—' }}</dd>
         <dt class="col-5">Hops</dt><dd class="col-7 mono">{{ n.last_hops if n.last_hops is not none else '—' }}{% if n.last_hops == 0 %} <span class="dim">(direct neighbour)</span>{% endif %}</dd>

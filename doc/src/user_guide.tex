@@ -43,7 +43,7 @@
 \pagestyle{fancy}
 \fancyhf{}
 \fancyhead[L]{\small\itshape Meshtastic Gateway --- how to read and use the web page}
-\fancyhead[R]{\small\itshape User guide, version 1.18 --- December 2026}
+\fancyhead[R]{\small\itshape User guide, version 1.19 --- December 2026}
 \fancyfoot[C]{\small\thepage}
 \renewcommand{\headrulewidth}{0.3pt}
 \hypersetup{pdftitle={Meshtastic Gateway - User guide},pdfauthor={Otso Laakso, OH2GAX}}
@@ -69,7 +69,7 @@
 \begin{document}
 \thispagestyle{plain}
 \begin{center}
-{\small Meshtastic Gateway project \quad$\cdot$\quad User guide, version 1.18 \quad$\cdot$\quad 12 December 2026}\par\vspace{10pt}
+{\small Meshtastic Gateway project \quad$\cdot$\quad User guide, version 1.19 \quad$\cdot$\quad 12 December 2026}\par\vspace{10pt}
 {\LARGE\bfseries Meshtastic Gateway}\par\vspace{5pt}
 {\large\bfseries How to read and use the web page:\\ nodes, messages, the map, services and the gateway itself}\par\vspace{8pt}
 {\normalsize Otso Laakso (OH2GAX)}\par
@@ -212,6 +212,7 @@ Every node has its own page with everything the gateway knows about it. It opens
 \item \textbf{Neighbours}: the nodes that have heard this node or that it has heard in the last 30~days, with the SNR each way and where it is known from (see \emph{Links} in Section~\ref{sec:map}).
 \item \textbf{Messages, Traceroutes, Service requests}: the latest direct messages with the node and its broadcasts, the latest traceroutes to it, and the commands it has sent to the gateway.
 \end{itemize}
+\lead{A new ID after a firmware update.} From firmware 2.8 on, a node's ID is made from its key instead of its MAC address, so updating a device gives it a new ID and the mesh sees it as a new node. The gateway keeps everything per ID, so the history from before the update stays under the old ID. When two IDs report the same MAC address and the same long or short name, the gateway takes them as one device: the page of the old ID says which ID the device uses now, with a link, and the page of the new ID lists the \ui{Earlier ID} with the time it was last heard. In Active Nodes and in the map list the old ID is marked \ui{old ID}.
 
 \section{Inbox}\label{sec:inbox}
 \fig{inbox.jpg}{1.0}{The Inbox. The two newest messages are unread: bold, with a yellow background and a red dot.}

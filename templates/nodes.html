@@ -49,7 +49,8 @@
           data-dist="{{ r['distance_km'] if r['distance_km'] is not none else '' }}">
         <td class="mono small text-nowrap">{{ ui.ts(r["last_seen_ts"], r["last_seen_iso"]) }}</td>
         <td class="node-id">{{ r["node_id"] }}</td>
-        <td class="fw-medium"><a class="node-link" href="{{ url_for('node_view', node_id=r['node_id']) }}" title="Node page: details, signal history, neighbours">{{ node_display(r["long_name"], r["short_name"], r["node_id"]) }}</a></td>
+        <td class="fw-medium"><a class="node-link" href="{{ url_for('node_view', node_id=r['node_id']) }}" title="Node page: details, signal history, neighbours">{{ node_display(r["long_name"], r["short_name"], r["node_id"]) }}</a>{% if newer_ids.get(r['node_id']) %}
+          <a class="chip chip-oldid" href="{{ url_for('node_view', node_id=newer_ids[r['node_id']]) }}" title="Earlier ID of this device: it now uses {{ newer_ids[r['node_id']] }} (e.g. after a firmware update)">old ID</a>{% endif %}</td>
         <td class="mono small dim">{{ r["hw_model"] or "" }}</td>
         {{ ui.sig_cell(sig_rssi, sig_kind, r['direct_ts']) }}
         {{ ui.sig_cell(sig_snr, sig_kind, r['direct_ts'], icon=true) }}

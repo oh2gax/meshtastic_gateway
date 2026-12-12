@@ -228,6 +228,8 @@ Two compact columns at the right of the table summarize the radio path:
 
 The Hops value reflects the most recent packet from each node. If a relay path changes, the value updates the next time we hear from that node.
 
+**Old IDs after a firmware update.** Firmware 2.8 makes the node ID from the node's public key instead of its MAC address, so an updated device appears with a new ID. When two IDs report the same MAC address and the same long or short name, the older one gets an *old ID* chip (here and in the map list) that links to the device's current ID; the node page of the old ID says which ID is current, and the new ID's page lists its *Earlier ID*. History stays under the ID it was recorded with.
+
 A *Refresh* dropdown next to the time-window links lets you set the page to auto-refresh at a fixed interval (`10s`, `30s`, `60s`) or leave it `Off` (default). The choice is remembered in the browser via `localStorage`, so it sticks across visits without affecting other pages.
 
 ### Broadcast messages

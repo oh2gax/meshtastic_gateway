@@ -9,6 +9,11 @@ User-facing notes are in `doc/whats_new.md` (shown in the What's new window).
 ## [2026-12-12]
 
 ### Added (late afternoon)
+- **Earlier / later node IDs of one device.** Firmware 2.8 derives the node number from the public key instead of
+  the MAC, so an update makes a new node. `node_id_links()` pairs IDs with the same `macaddr` (not empty or all
+  zeros) and the same long or short name (a shared default MAC alone is not enough); the one heard last is
+  current. `newer_node_ids()` → `{old: current}`. Node page: notice with a link on the old ID, *Earlier ID* row
+  on the new one; Active Nodes and the map list/popup: *old ID* chip (`newer_id` in `/map/data`).
 - **Map search.** Search box above the node list (`#mapSearch`): all words must occur in name, short name, ID or
   hardware; the list is filtered (`N of M nodes · show all`), the other markers fade (`applySearchToMarkers()`,
   also after each refresh), Enter zooms to the first match, Esc clears, `/` focuses the box. No match: links to

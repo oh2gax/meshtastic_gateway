@@ -465,6 +465,33 @@
   })();
 </script>
 <script>
+  // A form that comes back to the same page (a switch, Save, Mark read ...)
+  // returns to where you were, instead of the top of the page.
+  (function () {
+    var KEY = 'mg-keep-scroll';
+    try {
+      var saved = JSON.parse(sessionStorage.getItem(KEY) || 'null');
+      sessionStorage.removeItem(KEY);
+      if (saved && saved.path === location.pathname && Date.now() - saved.t < 15000) {
+        if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+        var go = function () { window.scrollTo(0, saved.y); };
+        go();
+        window.addEventListener('load', go);
+      }
+    } catch (e) {}
+    function remember(f) {
+      if (!f || (f.method || '').toLowerCase() !== 'post') return;
+      try {
+        sessionStorage.setItem(KEY, JSON.stringify({ path: location.pathname, y: window.scrollY, t: Date.now() }));
+      } catch (e) {}
+    }
+    document.addEventListener('submit', function (ev) { if (!ev.defaultPrevented) remember(ev.target); });
+    // Switches send their form from a script (form.submit()), which skips the submit event.
+    var nativeSubmit = HTMLFormElement.prototype.submit;
+    HTMLFormElement.prototype.submit = function () { remember(this); return nativeSubmit.apply(this, arguments); };
+  })();
+</script>
+<script>
   // Byte counters for message boxes: one Meshtastic packet takes at most
   // {{ max_text_bytes }} bytes of text (ä, ö and å take two). Over that, the
   // form's send button is disabled.

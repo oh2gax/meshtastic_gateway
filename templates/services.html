@@ -67,7 +67,7 @@
   {% endfor %}
 </div>
 
-<div class="card table-card">
+<div class="card table-card" id="svcLog">
   <div class="card-body pb-2 d-flex flex-wrap justify-content-between align-items-center gap-2">
     <div class="card-title-sm mb-0">Service log <span class="text-lowercase fw-normal">(latest 100)</span></div>
     {% set items = [('All', url_for('services_view'), not log_filter)] %}
@@ -100,4 +100,35 @@
   </table>
   </div>
 </div>
+<script>
+  // Log filter (All / METAR / Forecast ...): swap only the log card, without
+  // reloading the page, so the view stays where it is. The address follows,
+  // and the forms above keep the filter for their reload.
+  (function () {
+    var card = document.getElementById('svcLog');
+    if (!card || !window.fetch || !window.DOMParser) return;
+    card.addEventListener('click', function (ev) {
+      var a = ev.target.closest('.seg a');
+      if (!a || ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.button) return;
+      ev.preventDefault();
+      fetch(a.href, { cache: 'no-store', credentials: 'same-origin' })
+        .then(function (r) { if (!r.ok) throw new Error(r.status); return r.text(); })
+        .then(function (html) {
+          var doc = new DOMParser().parseFromString(html, 'text/html');
+          var fresh = doc.getElementById('svcLog');
+          if (!fresh) throw new Error('no log');
+          if (window.mgTzDecorate) window.mgTzDecorate(fresh);
+          card.replaceChildren.apply(card, Array.prototype.slice.call(fresh.childNodes)
+                                                .map(function (x) { return document.adoptNode(x); }));
+          var forms = document.querySelectorAll('form[method="post"]');
+          var newForms = doc.querySelectorAll('form[method="post"]');
+          if (forms.length === newForms.length) {
+            forms.forEach(function (f, i) { f.setAttribute('action', newForms[i].getAttribute('action')); });
+          }
+          history.replaceState(null, '', a.href);
+        })
+        .catch(function () { location.href = a.href; });
+    });
+  })();
+</script>
 {% endblock %}

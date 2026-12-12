@@ -42,6 +42,10 @@ User-facing notes are in `doc/whats_new.md` (shown in the What's new window).
   routes, and the template uses `MAP_WINDOW = {{ window|tojson }}` with `encodeURIComponent`.
 
 ### Fixed
+- Pages jumped to the top after a filter or a form: the Service log filters now swap only the log card
+  (`fetch` + `DOMParser`, `history.replaceState`, form actions updated), and `base.html` remembers the scroll
+  position when a POST form is sent (also via `form.submit()` from the switches) and restores it when the page
+  comes back to the same path within 15 s.
 - Message length: the library refuses texts over `DATA_PAYLOAD_LEN` = 233 bytes, the UI allowed 240.
   `MAX_TEXT_BYTES = 233`; counter and `maxlength` use it and disable the form's submit buttons when over;
   `/send`, `/chat/<id>/send`, `/broadcast/send` refuse with `?err=too_long` (notice in `base.html` from

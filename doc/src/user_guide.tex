@@ -43,7 +43,7 @@
 \pagestyle{fancy}
 \fancyhf{}
 \fancyhead[L]{\small\itshape Meshtastic Gateway --- how to read and use the web page}
-\fancyhead[R]{\small\itshape User guide, version 1.12 --- December 2026}
+\fancyhead[R]{\small\itshape User guide, version 1.13 --- December 2026}
 \fancyfoot[C]{\small\thepage}
 \renewcommand{\headrulewidth}{0.3pt}
 \hypersetup{pdftitle={Meshtastic Gateway - User guide},pdfauthor={Otso Laakso, OH2GAX}}
@@ -69,7 +69,7 @@
 \begin{document}
 \thispagestyle{plain}
 \begin{center}
-{\small Meshtastic Gateway project \quad$\cdot$\quad User guide, version 1.12 \quad$\cdot$\quad 12 December 2026}\par\vspace{10pt}
+{\small Meshtastic Gateway project \quad$\cdot$\quad User guide, version 1.13 \quad$\cdot$\quad 12 December 2026}\par\vspace{10pt}
 {\LARGE\bfseries Meshtastic Gateway}\par\vspace{5pt}
 {\large\bfseries How to read and use the web page:\\ nodes, messages, the map, services and the gateway itself}\par\vspace{8pt}
 {\normalsize Otso Laakso (OH2GAX)}\par
@@ -134,7 +134,7 @@ Section~\ref{sec:mesh} explains Meshtastic as far as needed to read the page; Se
 \begin{itemize}[leftmargin=1.2em]
 \item stores \textbf{text messages}: direct messages for the Inbox and Chat, broadcasts for the Broadcast page;
 \item updates the \textbf{node list}: when each node was last heard, its signal strength, hops and position, and its names and hardware model from the radio's own node database (refreshed every 30 seconds);
-\item stores \textbf{positions}, so the map can draw tracks;
+\item stores \textbf{positions} for 30~days (adjustable), so the map can draw where a node has been, also on an earlier day;
 \item matches \textbf{routing packets} to the messages it sent, to mark them delivered;
 \item keeps the last 300 packets in raw form for the Debug page.
 \end{itemize}
@@ -146,7 +146,7 @@ Section~\ref{sec:mesh} explains Meshtastic as far as needed to read the page; Se
 \infobox{Words used in this guide.}{\textbf{Node}: a Meshtastic radio. \textbf{Node ID}: its fixed address, \cmd{!} and eight hex digits. \textbf{DM}: direct (private) message. \textbf{Broadcast}: a message to everybody on a channel. \textbf{Hops}: how many relays a packet passed on its way to the gateway (0 = heard directly). \textbf{RSSI}: received signal strength in dBm (about $-40$ is very strong, $-120$ is at the limit). \textbf{SNR}: signal-to-noise ratio in dB; LoRa can still decode below 0\,dB, down to about $-20$\,dB. \textbf{ACK}: acknowledgement of a DM. \textbf{UTC}: the page shows times in UTC unless you switch to local time.}
 
 \section{The page at a glance}\label{sec:page}
-\fig{navbar.jpg}{1.0}{The top bar. From the left: the pages, the unread-messages badge, What's new, the UTC / local time switch, the theme menu and Send.}
+\fig{navbar.jpg}{1.0}{The top bar. From the left: the pages, the unread-messages badge, What's new, the UTC / local time switch, the theme button and Send.}
 
 \lead{The top bar} stays at the top of every page:
 \begin{itemize}[leftmargin=1.2em]
@@ -155,7 +155,7 @@ Section~\ref{sec:mesh} explains Meshtastic as far as needed to read the page; Se
 \item the red \textbf{envelope badge} (``2 new'') appears when there are unread direct messages; it opens the Inbox. It is checked every 5 seconds, so it appears without reloading the page;
 \item the \textbf{sparkle button} opens \ui{What's new}; a red dot on it means notes you have not read yet (Section~\ref{sec:whatsnew});
 \item the \textbf{clock} button (\ui{UTC} / \ui{Local}) chooses the time zone of all times, see below;
-\item the \textbf{theme} button (a half-filled circle, sun or moon) opens the menu \ui{Auto} / \ui{Light} / \ui{Dark} (Section~\ref{sec:theme});
+\item the \textbf{theme} button (a half-filled circle, sun or moon) switches between \ui{Auto}, \ui{Light} and \ui{Dark} (Section~\ref{sec:theme});
 \item \ui{Send} opens the form for a new message (Section~\ref{sec:send}).
 \end{itemize}
 On a narrow screen the page names fold into the \ui{$\equiv$} menu button (Figure~\ref{fig:phone}).
@@ -277,7 +277,7 @@ The Send form writes a new message.
 \end{itemize}
 
 \section{Map}\label{sec:map}
-\fig{map.jpg}{1.0}{The map with the car's track switched on and the details of \emph{Hill Top Router} open. Green: heard in the last 15 minutes, blue: earlier.}
+\fig{map.jpg}{1.0}{The map with the car's track of the last hour switched on and the details of \emph{Hill Top Router} open. Green: heard in the last 15 minutes, blue: earlier.}
 
 The map shows the last known position of every node that has sent one and was heard within the \textbf{window} (\ui{2h} \dots\ \ui{1m}).
 \begin{itemize}[leftmargin=1.2em]
@@ -285,9 +285,18 @@ The map shows the last known position of every node that has sent one and was he
 \item The \textbf{signal} (RSSI/SNR) in the list and in the details follows the same rules as in Active Nodes: the node's own values from when it was last heard directly, or grey values when it has only been heard via relays; the details then also show the current relayed values.
 \item \textbf{From Active Nodes}: the map button on a node's row opens the map zoomed to that node, with its details open and the node highlighted in the list.
 \item \textbf{The list on the left} has the same nodes with ID, hops, signal and distance from the gateway (the gateway's own radio needs a position for the distances). Click a node to zoom to it. \ui{Sort} orders the list by last seen, distance, name or hops, and the button next to it reverses the order; the choice is remembered.
-\item \textbf{Tracks}: tick \ui{track} for a node to draw where it has been. \ui{Track min} sets how many minutes back (up to 1440 = 24 hours, but never before local midnight). \ui{Tracks} clears them all.
+\item \textbf{Tracks}: tick \ui{track} for a node to draw where it has been; the \ui{Tracks} panel above the list chooses the time (see below).
 \item \ui{Refresh} redraws the map every 2, 5 or 10 seconds without reloading the page, so a moving node is followed.
 \end{itemize}
+
+\lead{Tracks.} The gateway keeps every position it hears for 30~days (the time can be changed on the Status page, Section~\ref{sec:status}). The \ui{Tracks} panel at the top left chooses which part of that history is drawn:
+\begin{itemize}[leftmargin=1.2em]
+\item \ui{Last} --- the latest \ui{15~min} to \ui{30~days}, \ui{1~hour} by default. The track grows live as new positions arrive.
+\item \ui{Day / time} --- a chosen day and time range, for example yesterday from 12:00 to 15:00. Pick the day in the calendar or step with \ui{$<$} and \ui{$>$}; \ui{Whole day} sets 00:00--23:59, \ui{Today} goes back to today. If the end time is earlier than the start time, the range runs over midnight into the next day. The times are read in the zone of the \ui{UTC} / \ui{Local} switch, as the note under the boxes says. In this mode the list also shows nodes that were not heard within the map window but have a track in the chosen time (marked \ui{older}).
+\end{itemize}
+Under a node's \ui{track} box the list shows how many positions it has in the chosen time. The panel lists the ticked nodes in their track colours with the number of positions and the distance travelled; click one to zoom to its track. \ui{Zoom to tracks} shows them all, \ui{Clear} removes them, and a link offers to tick all nodes that have a track in the chosen time. On the map, a hollow circle marks the start of a track and a filled one its end; the small dots are the positions in between --- point at one to see when the node was there. Click a track for its summary. The ticked nodes and the chosen time are kept while you move between pages.
+
+\fig{map_period.jpg}{1.0}{\ui{Day / time}: yesterday from 06:00 to 15:00. The car drove to the city in the morning (blue, from the hollow start circle to the filled end), the bike tracker went round the bay in the afternoon (red).}
 In light mode the map is OpenStreetMap; in dark mode it is the dark CARTO map. The dark map needs a free CARTO key in \cmd{api\_keys.py} (Section~\ref{sec:pi}), otherwise it shows a watermark.
 
 \section{Traceroute}\label{sec:trace}
@@ -387,6 +396,8 @@ When nobody has heard the beacon for an hour the reply is \cmd{No propagation}, 
 
 \lead{Remove specific node} removes one chosen node from the database and from the radio's node list, for example an old test node. The gateway's own node is never offered. A node that is still on the air comes back the next time it is heard.
 
+\lead{Position history} tells how many positions are stored for the map tracks, how much space they take and the oldest one. \ui{Keep positions for} sets how long they are kept: 30~days by default, anything from 1 to 3650. Older positions are removed automatically every hour (the first time 10~minutes after a start, so there is time to change the setting); after a shorter setting they are removed at once.
+
 \lead{Telemetry storage} tells how much space the telemetry graphs take (the file \cmd{telemetry.db}), for how many nodes and values, the oldest value and, after a couple of days, how much the file grows in a year. \ui{Keep telemetry for} sets how long values are kept: 365~days by default, anything from 7 to 3650. Older values are removed automatically; after a shorter setting they are removed at once, in the background.
 
 \lead{Live node data} and \lead{Interface summary} show what the radio reports about itself (battery, channel utilisation, uptime \dots) in raw form.
@@ -439,12 +450,12 @@ The sparkle button in the top bar (or the version in the footer) opens a window 
 
 \section{Light and dark}\label{sec:theme}
 \fig{dark_chat.jpg}{0.9}{The same chat in dark mode.}
-The theme button in the top bar opens a small menu:
+Each click on the theme button in the top bar moves to the next theme: \ui{Auto} $\rightarrow$ \ui{Light} $\rightarrow$ \ui{Dark} $\rightarrow$ \ui{Auto}.
 \begin{itemize}[leftmargin=1.2em]
 \item \ui{Auto} (the default) follows the light or dark setting of your computer or phone, and changes with it --- for example when the phone turns dark in the evening;
 \item \ui{Light} and \ui{Dark} keep that theme whatever the device does.
 \end{itemize}
-The button shows the choice: a half-filled circle for Auto, a sun for Light, a moon for Dark. The choice is remembered in the browser. The map changes to a dark map at the same time.
+The button shows the choice: a half-filled circle for Auto, a sun for Light, a moon for Dark; pointing at it tells which theme the next click gives. The choice is remembered in the browser. The map changes to a dark map at the same time.
 
 \section{Running the gateway on a Raspberry Pi}\label{sec:pi}
 This section is for the person who runs the gateway. The full installation is in the \texttt{README.md} of the repository; here are the everyday things.
@@ -472,7 +483,7 @@ cd \textasciitilde/meshtastic\_gateway \&\& ./update.sh & Update to the newest v
 
 \lead{Updating.} \cmd{./update.sh} checks GitHub and does nothing if the gateway is already up to date. Otherwise it stops the service, backs up the database and the two settings files to \cmd{\textasciitilde/meshtastic\_backups/} (the last five backups are kept), installs the new version, checks the program file and starts the service again. If the new program file is broken, it goes back to the previous version by itself. \cmd{./update.sh --deps} also upgrades the Python libraries.
 
-\lead{The database} is the file \cmd{meshtastic\_messages.db} (with two helper files ending in \cmd{-wal} and \cmd{-shm}). It holds private messages and positions, so it is never put on GitHub; every installation starts with an empty one. The telemetry graphs have their own file, \cmd{telemetry.db} (Section~\ref{sec:telemetry}); it is not copied into the update backups, because updates do not touch it and it can be large. To keep a copy, stop the service and copy it by hand.
+\lead{The database} is the file \cmd{meshtastic\_messages.db} (with two helper files ending in \cmd{-wal} and \cmd{-shm}). It holds private messages and the position history, so it is never put on GitHub; every installation starts with an empty one. The telemetry graphs have their own file, \cmd{telemetry.db} (Section~\ref{sec:telemetry}); it is not copied into the update backups, because updates do not touch it and it can be large. To keep a copy, stop the service and copy it by hand.
 
 \section{Limitations and good to know}\label{sec:limits}
 \begin{itemize}[leftmargin=1.2em]
@@ -483,7 +494,8 @@ cd \textasciitilde/meshtastic\_gateway \&\& ./update.sh & Update to the newest v
 \item \textbf{One connection at a time.} The radio's WiFi interface normally serves only one client: while the gateway is connected, the Meshtastic app cannot use the radio over WiFi. On these ESP32 radios Bluetooth is switched off while WiFi is on, so the app has to wait or use another node.
 \item \textbf{Positions only when shared.} A node is on the map only if its owner lets it send its position, and often only to a precision its owner chose.
 \item \textbf{No login.} Anybody who can open the page can read the messages and send in the gateway's name. Keep it on the home network.
-\item \textbf{UTC by default.} Times are shown in UTC unless you switch to local time; the map's track day starts at local midnight of the gateway, and \emph{Today} on the Services page counts by UTC.
+\item \textbf{UTC by default.} Times are shown in UTC unless you switch to local time; the day and hours of the map's \ui{Day / time} tracks follow the same switch, and \emph{Today} on the Services page counts by UTC.
+\item \textbf{A track is only as good as its positions.} Nodes send their position every 15~minutes or less often by default, so a track between two points is a straight line, not the road taken; trackers that send often draw a truer route. Times are those of the GPS fix when the node has one, otherwise when the gateway heard it.
 \item \textbf{A traceroute is a snapshot.} The next one may take another path, and nodes that cannot be identified show as \textbf{?}.
 \item \textbf{Services need the internet} on the Pi, and \cmd{cmd wspr} needs the WSPR Logger to be up.
 \end{itemize}
@@ -497,6 +509,8 @@ I want to \dots & Do this \\
 see who is on the air & \ui{Active Nodes}, window \ui{2h}; \ui{1d} or \ui{1w} for longer \\
 find the nearest or farthest nodes & \ui{Active Nodes}: click the \ui{Distance} heading (or \ui{Sort} on the map) \\
 see where they are & \ui{Map}; click a node in the list to zoom; tick \ui{track} for its route \\
+see where a node went yesterday & \ui{Map} $\rightarrow$ \ui{Tracks}: \ui{Day / time}, the day and hours, then tick \ui{track} \\
+keep positions longer or shorter & \ui{Status} $\rightarrow$ \ui{Keep positions for} \\
 see one node on the map & the map button on its row in \ui{Active Nodes} \\
 see the path to a node & the green route button in \ui{Active Nodes} (\ui{$\blacktriangledown$} for the hop limit), then \ui{Show on map} \\
 read new messages & the red envelope badge or \ui{Inbox}; a whole conversation: \ui{Chat} \\

@@ -90,6 +90,48 @@
   </div>
 </div>
 
+<div class="row g-3 mb-3" id="positions">
+  <div class="col-12">
+    <div class="card"><div class="card-body">
+      <div class="card-title-sm">Position history (map tracks)</div>
+      <div class="row g-3 align-items-start">
+        <div class="col-lg-7">
+          <dl class="row small mb-0">
+            <dt class="col-sm-4 fw-medium">Stored</dt>
+            <dd class="col-sm-8">{{ '{:,}'.format(posinfo.rows).replace(',', ' ') }} positions of {{ posinfo.nodes }} node{{ '' if posinfo.nodes == 1 else 's' }}</dd>
+            <dt class="col-sm-4 fw-medium">Size</dt>
+            <dd class="col-sm-8 mono">{{ '%.1f'|format(posinfo.size_bytes / 1048576) }} MB
+              {% if posinfo.per_year_bytes %}<span class="dim">&middot; about {{ '%.0f'|format(posinfo.per_year_bytes * posinfo.retention_days / 365 / 1048576) }} MB when {{ posinfo.retention_days }} days are kept</span>{% endif %}
+              <div class="dim">whole database {{ '%.1f'|format(posinfo.db_size_bytes / 1048576) }} MB</div></dd>
+            <dt class="col-sm-4 fw-medium">Oldest position</dt>
+            <dd class="col-sm-8 mono mb-0">{% if posinfo.first_ts %}{{ ui.ts(posinfo.first_ts, iso_utc(posinfo.first_ts)) }}{% else %}<span class="dim">—</span>{% endif %}</dd>
+          </dl>
+        </div>
+        <div class="col-lg-5">
+          <form method="post" action="{{ url_for('status_positions') }}" class="m-0">
+            <label class="form-label small fw-medium mb-1" for="posRetentionDays">Keep positions for</label>
+            <div class="d-flex gap-2 align-items-center flex-wrap">
+              <div class="input-group input-group-sm" style="max-width: 190px;">
+                <input type="number" class="form-control" id="posRetentionDays" name="retention_days"
+                       min="{{ pos_retention_min }}" max="{{ pos_retention_max }}" value="{{ posinfo.retention_days }}" required>
+                <span class="input-group-text">days</span>
+              </div>
+              <button class="btn btn-sm btn-outline-primary" type="submit"><i class="bi bi-check2"></i> Save</button>
+            </div>
+            <div class="form-text">Default 30. Older positions are removed automatically every hour ({{ pos_retention_min }}–{{ pos_retention_max }} days).
+              The tracks are drawn on the <a href="{{ url_for('map_view') }}">Map</a>.</div>
+            {% if pos_saved == 'bad' %}
+              <div class="alert alert-warning py-1 px-2 mt-2 mb-0 small">Please give a whole number of days.</div>
+            {% elif pos_saved %}
+              <div class="alert alert-success py-1 px-2 mt-2 mb-0 small">Saved: positions are kept for {{ pos_saved }} days. Older ones are removed in the background.</div>
+            {% endif %}
+          </form>
+        </div>
+      </div>
+    </div></div>
+  </div>
+</div>
+
 <div class="row g-3 mb-3" id="telemetry">
   <div class="col-12">
     <div class="card"><div class="card-body">

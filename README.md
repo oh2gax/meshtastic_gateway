@@ -35,7 +35,7 @@ Stores:
 - Inbox / Outbox (direct messages, with unread state)
 - Broadcast chat (separate from Inbox/Outbox, per channel)
 - Nodes (latest known info, RSSI/SNR, last position)
-- Positions (history, used for map markers and tracklines)
+- Positions (history for the map's track lines, kept 30 days by default — adjustable on the Status page)
 - Service log (recent METAR / TAF / Solar queries, status, replies)
 
 The database uses WAL mode, so you will see three files:
@@ -58,7 +58,7 @@ The gateway performs lightweight schema migrations automatically on startup, so 
 - **Active Nodes** — list of heard nodes with selectable time windows, including a *Pos* indicator (`Y` if a position is known, otherwise `—`) and a *Hops* column showing how many hops away each node is (`0` = direct neighbor, `—` = unknown). A *Distance* column shows how far each node with a known position is from the gateway. Click a column heading (Last seen, Name, RSSI, SNR, Hops, Distance) to sort, click again to reverse; the order is remembered. The map button on a row opens the Map zoomed to that node, and the graph button its telemetry graphs (Debug → Telemetry). The page header shows the live total in a `count=N` chip next to the time-window chip. Optional auto-refresh (`Off` / `10s` / `30s` / `60s`).
 - **Broadcast** — chat-style view of broadcast traffic. It opens with *All channels*: every channel's messages together, each tagged with its channel (`0 · EdgeFastLow`, `1 · Radio` …). The channel selector at the top shows one channel only. You can broadcast from the same page: to the selected channel, or — in the All view — to the channel chosen next to the message box. The navbar's *Broadcast* button turns red whenever a new broadcast has arrived since you last opened the page (across any channel), and reverts to its normal style on the next visit. Received broadcasts show their hops, RSSI and SNR. Optional auto-refresh (`Off` / `10s` / `30s` / `60s`). Broadcast traffic is kept separate from Inbox/Outbox.
 - **Chat** — per-node DM thread with newest at the bottom and auto-scroll on open. Includes a node picker dropdown, optional auto-refresh, ACK status on outgoing rows, *Hops* annotation on incoming rows, and auto-marks DMs from the open conversation as read. Reachable from the navbar or from any *Chat* link in Inbox / Outbox / Active Nodes.
-- **Map** — last known positions of all heard nodes. Filled circles show node location (green = recent, blue = older); hovering a circle shows a small tooltip with the node's short name, and clicking opens a popup with full details (RSSI, SNR, hop count, last seen, lat/lon). The side list also shows hop count and distance per node, and can be sorted by last seen, distance, name or hops. Optional per-node track lines; the *Track min* box sets how many minutes of track to draw (up to 1440, limited to today in the Pi's local time). The map automatically uses light or dark tiles depending on the theme setting. The dark tiles are CARTO basemaps, which require a free CARTO API key (see *Configure the gateway* below) — without one the tiles still load but show a "API key required" watermark.
+- **Map** — last known positions of all heard nodes. Filled circles show node location (green = recent, blue = older); hovering a circle shows a small tooltip with the node's short name, and clicking opens a popup with full details (RSSI, SNR, hop count, last seen, lat/lon). The side list also shows hop count and distance per node, and can be sorted by last seen, distance, name or hops. Optional per-node track lines, either for the last 15 min … 30 days (default 1 hour, live) or for a chosen day and time range (see *Map* below). The map automatically uses light or dark tiles depending on the theme setting. The dark tiles are CARTO basemaps, which require a free CARTO API key (see *Configure the gateway* below) — without one the tiles still load but show a "API key required" watermark.
 - **Traceroute** — the path to a node and back, hop by hop with the SNR of each hop, started with one click from *Active Nodes* (▾ for the hop limit 1–7), from *Chat*, the map popup or the Traceroute page itself. Results are kept in a history and can be drawn on the map (*Show on map*). One traceroute runs at a time, at least 30 s apart.
 - **Debug** — two tabs: *Packets*, a terminal-style view of raw JSON packets with pause/copy/filter controls, and *Telemetry*, line graphs of the battery, sensor and radio values the nodes send (see *Telemetry graphs* below).
 - **Status** — best-effort live node info from the interface plus the gateway's own connection state, and a *Maintenance* card with controls to remove "unknown" nodes (no name received) on demand and to remove a specific node chosen from a dropdown.
@@ -113,7 +113,7 @@ sudo apt install -y git python3 python3-venv python3-pip
 sudo timedatectl set-timezone Europe/Helsinki
 ```
 
-The UI shows all times in UTC; the time zone only decides where "today" starts for map track lines.
+The UI shows times in UTC by default (a *UTC / Local* switch shows them in the viewer's local time instead); the Pi's time zone only affects its own log.
 
 ### 2) Clone the repo
 
@@ -246,7 +246,12 @@ When you're not on the Broadcast page, the navbar's *Broadcast* button itself ac
   - **Blue** — node was heard earlier than that.
 - **Hovering** a circle shows a small tooltip with the node's *short name* (or full name / id if no short name was reported), so you can identify nodes without clicking through. **Clicking** a circle (or a node entry in the side list) opens a popup with the node's name, hardware, last-seen time, position time, RSSI/SNR, lat/lon, and **hop count** (`0` = direct neighbor, `—` if unknown).
 - The side list shows each node's device id with hop count appended (e.g. `!0ac9a768 · Hops 2`), plus its RSSI/SNR and the **distance from the gateway** (great-circle, in km). The hop suffix is omitted when no hop data is available yet, so the line stays uncluttered for nodes we haven't fully observed.
-- Track lines can be enabled per node. Track length is configurable via the *Track points* setting on the page (default 60).
+- **Track lines** can be enabled per node with its *track* box. The *Tracks* panel above the node list chooses the time:
+  - **Last** — the last 15 min, 30 min, 1 h (default), 3 h, 6 h, 12 h, 24 h, 3 d, 7 d or 30 d; the track grows live.
+  - **Day / time** — a day from the calendar (‹ › step a day, *Whole day*, *Today*) and a from–to time; an end before the start runs over midnight. The day and times follow the *UTC / Local* switch. In this mode the list also includes nodes not heard within the map window that have a track in the chosen time (marked *older*).
+
+  Under each *track* box the list shows how many positions the node has in that time. The panel lists the ticked nodes in their colours with positions and kilometres travelled (click one to zoom to it), *Zoom to tracks*, *Clear*, and a link to tick all nodes with a track. On the map a hollow circle marks a track's start and a filled one its end; the small dots in between show the time of each position on hover; clicking a track shows its summary. Ticked nodes and the chosen time are kept while moving between pages (per browser tab).
+- **Position history** is kept by time: 30 days by default, set on the **Status** page (1–3650 days); older positions are removed every hour (the first time 10 minutes after a start). The same node and time is stored once; position times more than an hour in the future (nodes with a wrong clock) are ignored, and a fix time more than a week away from the receive time is replaced by the receive time.
 - The map switches between standard OSM tiles and a dark CARTO basemap automatically when you toggle the global Theme button. The CARTO dark tiles require a `CARTO_API_KEY` set in the local `api_keys.py` file (see *Configure the gateway*); without one, CARTO still serves the tiles but stamps them with an "API key required" watermark.
 
 ### Debug terminal
@@ -265,11 +270,11 @@ Nodes send telemetry packets: their device values (battery %, voltage, channel u
 
 Graphs are drawn with [uPlot](https://github.com/leeoniya/uPlot) (MIT), loaded from the jsDelivr CDN like Bootstrap and Leaflet.
 
-**Storage.** Telemetry has its own SQLite database, `telemetry.db`, next to the main database (another path can be set with `TELEMETRY_DB_PATH` in `local_config.py`). Each value is one row of about 25 bytes; at the usual 30-minute interval that is roughly 40–90 MB per year for 15–30 nodes, depending on how many sensors they have. Values older than the retention are removed automatically every 6 hours; the retention is set on the **Status** page (default **365 days**, 7–3650), which also shows the file size, the number of nodes and values, the oldest value and the growth rate per year. `update.sh` does not copy `telemetry.db` into its backups (it is not touched by updates and would slow every update down).
+**Storage.** Telemetry has its own SQLite database, `telemetry.db`, next to the main database (another path can be set with `TELEMETRY_DB_PATH` in `local_config.py`). Each value is one row of about 25 bytes; at the usual 30-minute interval that is roughly 40–90 MB per year for 15–30 nodes, depending on how many sensors they have. Values older than the retention are removed automatically every hour; the retention is set on the **Status** page (default **365 days**, 7–3650), which also shows the file size, the number of nodes and values, the oldest value and the growth rate per year. `update.sh` does not copy `telemetry.db` into its backups (it is not touched by updates and would slow every update down).
 
 ### Status
 
-Basic status of the gateway and the Meshtastic device it's connected to (connection state, local node summary, best-effort live node info), plus a *Maintenance* card and a *Telemetry storage* card (size of `telemetry.db`, how long telemetry is kept — default 365 days).
+Basic status of the gateway and the Meshtastic device it's connected to (connection state, local node summary, best-effort live node info), plus a *Maintenance* card, a *Position history* card (number and size of the stored positions, how long they are kept — default 30 days) and a *Telemetry storage* card (size of `telemetry.db`, how long telemetry is kept — default 365 days).
 
 #### Maintenance — Remove unknown nodes
 
@@ -315,7 +320,7 @@ Use the web UI's *Send* page for one-off messages, or the *Chat* page (via the n
 
 ### Theme (Auto / Light / Dark)
 
-The **Theme** button in the navbar opens a small menu:
+The **Theme** button in the navbar switches the theme with each click: **Auto** → **Light** → **Dark** → **Auto**. Its icon shows the current choice (half circle, sun, moon) and its tooltip the next one.
 
 - **Auto** (the default) follows the light or dark setting of the computer or phone you are using, and changes with it.
 - **Light** and **Dark** keep that theme regardless of the device.

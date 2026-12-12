@@ -9,6 +9,19 @@ User-facing notes are in `doc/whats_new.md` (shown in the What's new window).
 ## [2026-12-12]
 
 ### Added
+- **Map tracks by day and time.** *Tracks* panel on the Map: *Last* (15 min … 30 d, default 60 min, live) or
+  *Day / time* (date + from/to time in the zone of the UTC/Local switch; end before start = over midnight).
+  `/map/tracks?ids=…&minutes=N` or `&from=&to=` (epoch; `n=` still accepted) returns per node
+  `{pts: [[lat, lon, ts]], n, km, first_ts, last_ts}` (`get_track()`, thinned to `TRACK_MAX_POINTS` = 20000).
+  `/map/data` takes the same period and adds `track_pts` and `in_window` per node; with `period=1` nodes with a
+  track in the period are listed even outside the window (`list_nodes_with_position(…, extra_ids)`).
+  `track_counts()` counts per node with the (node_id, ts) index. Front end: per-node colours, start/end
+  markers, time tooltips on the points (canvas renderer, up to 600 per track), summary with positions and km,
+  zoom to tracks, tick all with a track; mode/minutes in localStorage (`mg-map-track`), period and ticked nodes
+  in sessionStorage. Past periods are fetched once, live ones at most every 15 s and redrawn only on change.
+- **Position history by time.** `positions` kept for `position_retention_days` (default 30, 1–3650, Status
+  page *Position history* card with rows, size (dbstat), oldest, projected size); `positions_prune()` per node.
+  One `_retention_loop()` thread now prunes positions and telemetry every hour (first run 10 min after start).
 - **Telemetry graphs** (Debug → *Telemetry* tab). `TELEMETRY_APP` packets are parsed in `on_any_packet`
   (`telemetry_extract`): device, environment, power, air quality, local stats, health and host metrics, by a
   fixed metric registry (`_TM_DEF`, ids stored in the database: append only). Stored in a separate SQLite file
@@ -26,12 +39,18 @@ User-facing notes are in `doc/whats_new.md` (shown in the What's new window).
   flat lines get a narrow scale, UTC/Local and theme aware, refresh every 60 s while the tab is open.
 - Retention: setting `telemetry_retention_days` (default 365, 7–3650) on the Status page (*Telemetry
   storage* card with file size, values, oldest value, growth per year); `telemetry_prune()` per series every
-  6 h and right after a change.
+  hour and right after a change.
 - Active Nodes: graph button per row (`/debug?tab=telemetry&node=…`), grey without telemetry.
 - Debug page split into *Packets* / *Telemetry* tabs (`?tab=telemetry`); packet polling pauses on the other tab.
 - `update.sh` does not back up `telemetry.db`; `.gitignore` lists it.
 
 ### Changed
+- `insert_position()` no longer keeps "the newest 2000 per node"; it skips a row with the same node and time
+  (the node DB seeding stored the same fix again on every reconnect: one-time cleanup `positions_dedup_v1`
+  removed 11 % of the rows in a test database) and times more than 1 h in the future. A packet's fix time
+  more than 7 days from the receive time is replaced by the receive time. The old "limited to today (local)"
+  rule for tracks is gone.
+- Theme: the Auto/Light/Dark dropdown is now one button that cycles Auto → Light → Dark.
 - **Soft auto-refresh** — the `Off / 10s / 30s / 60s` refresh no longer calls `location.reload()`. `base.html`
   fetches the page in the background (`fetch(location.href)`, `DOMParser`) and swaps only the elements marked
   `data-mg-live="name"` (Active Nodes: `count` chip and `nodes` tbody; Outbox: `outbox` tbody; Chat: `chat`
@@ -49,7 +68,7 @@ User-facing notes are in `doc/whats_new.md` (shown in the What's new window).
   (how to credit the project when building on it, and the GPLv3 obligations in short); new `CITATION.cff`
   (GitHub "Cite this repository").
 - About window: a *License* row with the copyright and GNU GPL v3 (was "MIT License").
-- User guide 1.12: new *Telemetry graphs* section; auto-refresh and license note updated.
+- User guide 1.13: map tracks by day / time, position history, theme button; new *Telemetry graphs* section; auto-refresh and license note updated.
 
 ---
 

@@ -23,11 +23,53 @@
 
 <div class="row g-3">
   <div class="col-md-3">
+    <div class="card mb-3" id="trackCard"><div class="card-body p-2 small">
+      <div class="d-flex justify-content-between align-items-center mb-2 px-1">
+        <div class="card-title-sm mb-0">Tracks</div>
+        <div class="btn-group btn-group-sm seg" role="group" id="trkMode">
+          <button type="button" class="btn btn-outline-secondary" data-mode="last" title="The latest minutes, hours or days, updated live">Last</button>
+          <button type="button" class="btn btn-outline-secondary" data-mode="period" title="A chosen day and time range">Day / time</button>
+        </div>
+      </div>
+      <div id="trkLast" class="d-flex align-items-center gap-2 px-1">
+        <span class="text-body-secondary">Show the last</span>
+        <select id="trkMinutes" class="form-select form-select-sm" style="width:auto">
+          <option value="15">15 min</option>
+          <option value="30">30 min</option>
+          <option value="60">1 hour</option>
+          <option value="180">3 hours</option>
+          <option value="360">6 hours</option>
+          <option value="720">12 hours</option>
+          <option value="1440">24 hours</option>
+          <option value="4320">3 days</option>
+          <option value="10080">7 days</option>
+          <option value="43200">30 days</option>
+        </select>
+      </div>
+      <div id="trkPeriod" class="px-1 d-none">
+        <div class="d-flex align-items-center gap-1 mb-1">
+          <button type="button" class="btn btn-sm btn-outline-secondary" id="trkPrev" title="Previous day"><i class="bi bi-chevron-left"></i></button>
+          <input type="date" id="trkDay" class="form-control form-control-sm mono" title="Day">
+          <button type="button" class="btn btn-sm btn-outline-secondary" id="trkNext" title="Next day"><i class="bi bi-chevron-right"></i></button>
+        </div>
+        <div class="d-flex align-items-center gap-1">
+          <input type="time" id="trkFrom" class="form-control form-control-sm mono" step="60" title="From">
+          <span class="text-body-secondary">–</span>
+          <input type="time" id="trkTo" class="form-control form-control-sm mono" step="60" title="To">
+        </div>
+        <div class="d-flex flex-wrap gap-1 mt-1">
+          <button type="button" class="btn btn-sm btn-outline-secondary trk-quick" data-q="day">Whole day</button>
+          <button type="button" class="btn btn-sm btn-outline-secondary trk-quick" data-q="today">Today</button>
+        </div>
+        <div class="text-body-secondary mt-1" id="trkTzNote"></div>
+      </div>
+      <div id="trkSummary" class="mt-2 px-1"></div>
+    </div></div>
+
     <div class="card">
       <div class="card-body sidebar p-2">
         <div class="d-flex justify-content-between align-items-center mb-2 px-1">
           <div class="card-title-sm mb-0">Nodes <span class="text-lowercase fw-normal">(click to zoom)</span></div>
-          <button class="btn btn-sm btn-outline-secondary" id="clearTracksBtn" title="Clear tracks"><i class="bi bi-x-circle"></i> Tracks</button>
         </div>
         <div class="d-flex align-items-center gap-1 mb-2 px-1">
           <span class="small text-body-secondary">Sort</span>
@@ -50,9 +92,6 @@
           <option value="5" selected>5s</option>
           <option value="10">10s</option>
         </select>
-        <span class="text-body-secondary" title="Track length in minutes (max 1440), limited to today (local time)">Track min</span>
-        <input id="trackN" type="number" min="1" max="1440" value="{{ track_n }}"
-               class="form-control form-control-sm" style="width: 80px;">
       </div>
       <div class="mt-2 text-body-secondary">
         <span class="dot dot-recent"></span>heard ≤ 15 min
@@ -232,12 +271,15 @@
       item.setAttribute("data-node", n.node_id);
 
       const checked = selectedTracks.has(n.node_id) ? "checked" : "";
+      const pts = n.track_pts || 0;
+      const ptsStr = pts >= 2 ? `<div class="small mono trk-pts" title="Positions stored in the track period">${pts} pt${pts === 1 ? "" : "s"}</div>` : "";
+      const older = n.in_window === false ? ` <span class="chip" title="Not heard within the map window; listed because it has a track in the chosen period">older</span>` : "";
       const distStr = (n.distance_km != null) ? ` · <span class="text-nowrap">${Number(n.distance_km).toFixed(1)} km</span>` : "";
       const hopsStr = (n.hops != null) ? ` · Hops ${esc(n.hops)}` : "";
       item.innerHTML = `
         <div class="d-flex justify-content-between align-items-start gap-2">
           <div>
-            <div class="fw-semibold"><span class="dot ${n.recent ? "dot-recent" : "dot-old"}"></span>${esc(n.name)}</div>
+            <div class="fw-semibold"><span class="dot ${n.recent ? "dot-recent" : "dot-old"}"></span>${esc(n.name)}${older}</div>
             <div class="small text-body-secondary mono">${esc(n.node_id)}${hopsStr}</div>
             <div class="small text-body-secondary mono">${sigText(n)}${distStr}</div>
           </div>
@@ -246,6 +288,7 @@
               <input type="checkbox" class="trackBox form-check-input" data-node="${esc(n.node_id)}" ${checked}>
               track
             </label>
+            ${ptsStr}
           </div>
         </div>
       `;
@@ -266,13 +309,18 @@
         if (!nodeId) return;
         if (cb.checked) selectedTracks.add(nodeId);
         else selectedTracks.delete(nodeId);
-        refreshTracks();
+        saveSelection();
+        fitPending = trk.mode === "period";
+        refreshTracks(true);
       });
     }
   }
 
   async function refreshMarkersAndList() {
-    const res = await fetch("/map/data?window={{ window }}", {cache:"no-store"});
+    const q = trackQuery();
+    q.set("window", {{ window|tojson }});
+    if (trk.mode === "period") q.set("period", "1");
+    const res = await fetch("/map/data?" + q.toString(), {cache:"no-store"});
     const data = await res.json();
     document.getElementById("markerCount").textContent = data.nodes.length.toString();
 
@@ -313,20 +361,210 @@
     await refreshTracks();
   }
 
-  async function refreshTracks() {
-    trackLayer.clearLayers();
-    if (selectedTracks.size === 0) return;
+  // ---- Tracks: the last N minutes (live) or a chosen day and time range ----
+  // The day and times are read in the zone of the UTC / Local switch.
+  const TRK_KEY = "mg-map-track", TRK_PERIOD = "mg-map-track-period", TRK_SEL = "mg-map-track-nodes";
+  const TRK_COLORS = ["#2563eb", "#dc2626", "#059669", "#d97706", "#7c3aed", "#0891b2", "#db2777", "#65a30d"];
+  const POS_OLDEST = {{ pos_oldest_ts|tojson }};
+  let trk = {mode: "last", minutes: {{ track_default_min|int }}};
+  try { Object.assign(trk, JSON.parse(localStorage.getItem(TRK_KEY) || "{}")); } catch (e) {}
+  if (trk.mode !== "period") trk.mode = "last";
+  let per = null;
+  try { per = JSON.parse(sessionStorage.getItem(TRK_PERIOD) || "null"); } catch (e) {}
+  try { selectedTracks = new Set(JSON.parse(sessionStorage.getItem(TRK_SEL) || "[]")); } catch (e) {}
+  const trkColor = new Map();
+  let fitPending = false, trackCache = {key: "", at: 0, json: ""};
+  const trkRenderer = L.canvas({padding: 0.5});
 
-    const trackN = document.getElementById("trackN").value || "{{ track_n }}";
-    const ids = Array.from(selectedTracks).join(",");
-    const qs = new URLSearchParams({ ids, n: trackN });
-    const res = await fetch("/map/tracks?" + qs.toString(), {cache:"no-store"});
-    const data = await res.json();
+  function p2(n) { return (n < 10 ? "0" : "") + n; }
+  function zparts(ts) {
+    const d = new Date(ts * 1000);
+    return mgTzMode() === "local"
+      ? {y: d.getFullYear(), mo: d.getMonth(), d: d.getDate(), h: d.getHours(), mi: d.getMinutes()}
+      : {y: d.getUTCFullYear(), mo: d.getUTCMonth(), d: d.getUTCDate(), h: d.getUTCHours(), mi: d.getUTCMinutes()};
+  }
+  function dayStr(ts) { const p = zparts(ts); return `${p.y}-${p2(p.mo + 1)}-${p2(p.d)}`; }
+  function toEpoch(day, time) {
+    const [y, m, d] = day.split("-").map(Number);
+    const [h, mi] = (time || "00:00").split(":").map(Number);
+    return mgTzMode() === "local" ? Math.floor(new Date(y, m - 1, d, h, mi).getTime() / 1000)
+                                  : Math.floor(Date.UTC(y, m - 1, d, h, mi) / 1000);
+  }
+  function shiftDay(day, n) { return dayStr(toEpoch(day, "12:00") + n * 86400); }
+  function nowTs() { return Math.floor(Date.now() / 1000); }
+  if (!per || !per.day) per = {day: dayStr(nowTs()), from: "00:00", to: "23:59"};
 
-    for (const [nodeId, pts] of Object.entries(data.tracks || {})) {
-      if (!pts || pts.length < 2) continue;
-      L.polyline(pts, {weight: 3}).addTo(trackLayer);
+  function trackRange() {
+    if (trk.mode !== "period") return {t0: nowTs() - trk.minutes * 60, t1: nowTs()};
+    const t0 = toEpoch(per.day, per.from);
+    let t1 = toEpoch(per.day, per.to) + 59;
+    if (t1 <= t0) t1 += 86400;                   // "to" before "from": runs over midnight
+    return {t0, t1};
+  }
+  function trackQuery() {
+    const q = new URLSearchParams();
+    if (trk.mode === "period") { const r = trackRange(); q.set("from", r.t0); q.set("to", r.t1); }
+    else q.set("minutes", trk.minutes);
+    return q;
+  }
+  function saveTrk() {
+    try { localStorage.setItem(TRK_KEY, JSON.stringify({mode: trk.mode, minutes: trk.minutes})); } catch (e) {}
+    try { sessionStorage.setItem(TRK_PERIOD, JSON.stringify(per)); } catch (e) {}
+  }
+  function saveSelection() {
+    try { sessionStorage.setItem(TRK_SEL, JSON.stringify(Array.from(selectedTracks))); } catch (e) {}
+  }
+  function colorOf(id) {
+    if (!trkColor.has(id)) {
+      const used = new Set(trkColor.values());
+      trkColor.set(id, TRK_COLORS.find(c => !used.has(c)) || TRK_COLORS[trkColor.size % TRK_COLORS.length]);
     }
+    return trkColor.get(id);
+  }
+  function nodeName(id) { const n = lastNodes.find(x => x.node_id === id); return n ? n.name : id; }
+  function fmtT(ts) { return mgFmtTs(ts) + (mgTzMode() === "local" ? "" : " UTC"); }
+  function fmtKm(km) { return km >= 10 ? km.toFixed(0) : km.toFixed(1); }
+
+  function showTrkControls() {
+    document.querySelectorAll("#trkMode [data-mode]").forEach(b => b.classList.toggle("active", b.dataset.mode === trk.mode));
+    document.getElementById("trkLast").classList.toggle("d-none", trk.mode !== "last");
+    document.getElementById("trkPeriod").classList.toggle("d-none", trk.mode !== "period");
+    const sel = document.getElementById("trkMinutes");
+    if (![...sel.options].some(o => o.value === String(trk.minutes))) trk.minutes = {{ track_default_min|int }};
+    sel.value = String(trk.minutes);
+    const day = document.getElementById("trkDay");
+    day.value = per.day; day.max = dayStr(nowTs());
+    if (POS_OLDEST) day.min = dayStr(POS_OLDEST);
+    document.getElementById("trkFrom").value = per.from;
+    document.getElementById("trkTo").value = per.to;
+    const r = trackRange();
+    const over = toEpoch(per.day, per.to) <= toEpoch(per.day, per.from);
+    document.getElementById("trkTzNote").textContent =
+      (mgTzMode() === "local" ? `Local time (${mgUtcOffset()})` : "Times in UTC") +
+      (over ? ` · ends on ${dayStr(r.t1)}` : "") +
+      (POS_OLDEST ? ` · history from ${dayStr(POS_OLDEST)}` : " · no history yet");
+  }
+  function trkChanged() {
+    saveTrk(); showTrkControls();
+    fitPending = trk.mode === "period";
+    refreshMarkersAndList();
+  }
+  document.querySelectorAll("#trkMode [data-mode]").forEach(b => b.addEventListener("click", () => {
+    trk.mode = b.dataset.mode; trkChanged();
+  }));
+  document.getElementById("trkMinutes").addEventListener("change", e => { trk.minutes = parseInt(e.target.value, 10) || 60; trkChanged(); });
+  document.getElementById("trkDay").addEventListener("change", e => { if (e.target.value) { per.day = e.target.value; trkChanged(); } });
+  document.getElementById("trkFrom").addEventListener("change", e => { per.from = e.target.value || "00:00"; trkChanged(); });
+  document.getElementById("trkTo").addEventListener("change", e => { per.to = e.target.value || "23:59"; trkChanged(); });
+  document.getElementById("trkPrev").addEventListener("click", () => { per.day = shiftDay(per.day, -1); trkChanged(); });
+  document.getElementById("trkNext").addEventListener("click", () => { per.day = shiftDay(per.day, 1); trkChanged(); });
+  document.querySelectorAll(".trk-quick").forEach(b => b.addEventListener("click", () => {
+    if (b.dataset.q === "today") per.day = dayStr(nowTs());
+    per.from = "00:00"; per.to = "23:59"; trkChanged();
+  }));
+
+  function summaryHtml(data) {
+    const ids = Array.from(selectedTracks);
+    const withTrack = lastNodes.filter(n => (n.track_pts || 0) >= 2 && !selectedTracks.has(n.node_id)).length;
+    let html = "";
+    if (!ids.length) {
+      html = `<div class="text-body-secondary">Tick <b>track</b> on a node below to draw its track.</div>`;
+    } else {
+      html = ids.map(id => {
+        const t = data && data.tracks ? data.tracks[id] : null;
+        const info = !t ? "…" : !t.n ? `<span class="dim">no positions in this period</span>`
+          : `${t.n} pt${t.n === 1 ? "" : "s"} · ${fmtKm(t.km)} km`;
+        return `<div class="trk-line d-flex align-items-center gap-2" data-node="${esc(id)}" title="Click to zoom to this track">
+          <span class="trk-swatch" style="background:${colorOf(id)}"></span>
+          <span class="text-truncate flex-grow-1">${esc(nodeName(id))}</span><span class="mono text-nowrap">${info}</span></div>`;
+      }).join("");
+      html += `<div class="d-flex gap-2 mt-1"><a href="#" id="trkFit"><i class="bi bi-arrows-fullscreen"></i> Zoom to tracks</a>
+        <a href="#" id="trkNone" class="ms-auto">Clear</a></div>`;
+    }
+    if (withTrack) html += `<div class="mt-1"><a href="#" id="trkAll"><i class="bi bi-check2-all"></i> Show ${ids.length ? "also " : ""}${withTrack === 1 ? "the node" : "all " + withTrack + " nodes"} with a track in this period</a></div>`;
+    return html;
+  }
+  function renderSummary(data) {
+    const el = document.getElementById("trkSummary");
+    el.innerHTML = summaryHtml(data);
+    const fit = el.querySelector("#trkFit");
+    if (fit) fit.addEventListener("click", ev => { ev.preventDefault(); fitTracks(); });
+    const none = el.querySelector("#trkNone");
+    if (none) none.addEventListener("click", ev => { ev.preventDefault(); clearTracks(); });
+    const all = el.querySelector("#trkAll");
+    if (all) all.addEventListener("click", ev => {
+      ev.preventDefault();
+      lastNodes.forEach(n => { if ((n.track_pts || 0) >= 2) selectedTracks.add(n.node_id); });
+      saveSelection(); fitPending = true; setNodeList(lastNodes); refreshTracks(true);
+    });
+    el.querySelectorAll(".trk-line").forEach(line => line.addEventListener("click", () => fitTracks(line.dataset.node)));
+  }
+  function fitTracks(onlyId) {
+    const all = [];
+    trackLayer.eachLayer(l => { if (l.getLatLngs && (!onlyId || l.options.nodeId === onlyId)) all.push(...l.getLatLngs()); });
+    trackLayer.eachLayer(l => { if (l.getLatLng && l.options.single && (!onlyId || l.options.nodeId === onlyId)) all.push(l.getLatLng()); });
+    if (all.length) map.fitBounds(L.latLngBounds(all), {padding: [40, 40], maxZoom: 16});
+  }
+  function clearTracks() {
+    selectedTracks = new Set(); saveSelection();
+    trackLayer.clearLayers(); trackCache = {key: "", at: 0, json: ""};
+    setNodeList(lastNodes); renderSummary(null);
+  }
+
+  function drawTracks(data) {
+    trackLayer.clearLayers();
+    for (const [id, t] of Object.entries(data.tracks || {})) {
+      const pts = t.pts || [];
+      if (!pts.length) continue;
+      const c = colorOf(id), name = nodeName(id);
+      const pop = `<b>${esc(name)}</b> <span class="mono" style="color:#888">${esc(id)}</span><br>
+        ${fmtT(t.first_ts)} – ${fmtT(t.last_ts)}<br>${t.n} positions · ${fmtKm(t.km)} km travelled`;
+      const ll = pts.map(p => [p[0], p[1]]);
+      if (ll.length >= 2) {
+        L.polyline(ll, {color: c, weight: 3.5, opacity: 0.9, nodeId: id}).bindPopup(pop).addTo(trackLayer);
+      }
+      if (pts.length <= 600) {
+        for (let i = 1; i < pts.length - 1; i++) {
+          L.circleMarker([pts[i][0], pts[i][1]], {renderer: trkRenderer, radius: 2.6, color: "#fff", weight: 1,
+              fillColor: c, fillOpacity: 1})
+            .bindTooltip(`${esc(name)} · ${fmtT(pts[i][2])}`, {direction: "top"}).addTo(trackLayer);
+        }
+      }
+      const a = pts[0], b = pts[pts.length - 1];
+      L.circleMarker([a[0], a[1]], {radius: 6, color: c, weight: 3, fillColor: "#fff", fillOpacity: 1, nodeId: id, single: true})
+        .bindTooltip(`${esc(name)} · start ${fmtT(a[2])}`, {direction: "top"}).bindPopup(pop).addTo(trackLayer);
+      if (pts.length > 1) {
+        L.circleMarker([b[0], b[1]], {radius: 6, color: "#fff", weight: 2, fillColor: c, fillOpacity: 1, nodeId: id, single: true})
+          .bindTooltip(`${esc(name)} · end ${fmtT(b[2])}`, {direction: "top"}).bindPopup(pop).addTo(trackLayer);
+      }
+    }
+  }
+
+  async function refreshTracks(force) {
+    if (selectedTracks.size === 0) {
+      trackLayer.clearLayers(); trackCache = {key: "", at: 0, json: ""};
+      renderSummary(null);
+      return;
+    }
+    const q = trackQuery();
+    q.set("ids", Array.from(selectedTracks).sort().join(","));
+    const r = trackRange();
+    const live = trk.mode === "last" || r.t1 >= nowTs() - 60;
+    const key = trk.mode === "last" ? `last:${trk.minutes}:${q.get("ids")}` : q.toString();
+    // A past period does not change: fetch it once. A live one at most every 15 s.
+    if (!force && key === trackCache.key && (!live || Date.now() - trackCache.at < 15000)) return;
+    let data;
+    try {
+      const res = await fetch("/map/tracks?" + q.toString(), {cache: "no-store"});
+      data = await res.json();
+    } catch (e) { return; }
+    const json = JSON.stringify(data.tracks);
+    const same = key === trackCache.key && json === trackCache.json;
+    trackCache = {key, at: Date.now(), json};
+    renderSummary(data);
+    if (same && !force) return;                // nothing new: keep the drawn tracks (and open tooltips)
+    drawTracks(data);
+    if (fitPending) { fitPending = false; fitTracks(); }
   }
 
   let timer = null;
@@ -336,12 +574,7 @@
     timer = setInterval(refreshMarkersAndList, rateMs);
   }
   document.getElementById("mapRate").addEventListener("change", setTimer);
-  document.getElementById("trackN").addEventListener("change", refreshTracks);
-  document.getElementById("clearTracksBtn").addEventListener("click", () => {
-    selectedTracks = new Set();
-    refreshTracks();
-    refreshMarkersAndList();
-  });
+  showTrkControls();
 
   // ---- Traceroute overlay (/map?trace=<id>) --------------------------------
   const TRACE_ID = {{ trace_id|default(0)|int }};
@@ -387,8 +620,8 @@
     el.style.display = "";
   }
 
-  // Redraw the list and popups when UTC / local time is switched.
-  window.addEventListener("mg-tz-change", () => refreshMarkersAndList());
+  // Redraw the list, popups and tracks when UTC / local time is switched.
+  window.addEventListener("mg-tz-change", () => { showTrkControls(); trackCache.key = ""; refreshMarkersAndList(); });
 
   setTimer();
   refreshMarkersAndList();

@@ -301,3 +301,11 @@ th.sortable.sort-asc, th.sortable.sort-desc { color: var(--mg-accent) !important
 .tm-stat + .tm-stat { margin-top: .15rem; }
 .tm-swatch { display: inline-block; width: 14px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: .4rem; }
 .tm-stat-label { color: var(--bs-body-color); margin-right: .35rem; }
+
+/* ---------- Map: track panel ---------- */
+#trackCard .seg .btn { font-size: .74rem; padding: .15rem .5rem; }
+#trackCard input[type="date"], #trackCard input[type="time"] { min-width: 0; }
+.trk-line { cursor: pointer; padding: .12rem 0; }
+.trk-line:hover .text-truncate { text-decoration: underline; }
+.trk-swatch { flex: 0 0 auto; width: 18px; height: 4px; border-radius: 2px; }
+.nodeitem .trk-pts { font-size: .7rem; text-align: right; margin-top: .1rem; color: var(--mg-muted); }

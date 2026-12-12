@@ -86,18 +86,10 @@
       <button type="button" class="btn btn-outline-secondary btn-sm mg-tz-btn mg-tz-toggle d-none d-xl-inline-flex" id="tzToggle" title="Times in UTC – click for local time">
         <i class="bi bi-clock"></i> <span class="mg-tz-label">UTC</span>
       </button>
-      <div class="dropdown">
-        <button type="button" class="btn btn-outline-secondary btn-sm mg-icon-btn" id="themeToggle"
-                data-bs-toggle="dropdown" aria-expanded="false" title="Theme: Auto">
-          <i class="bi bi-circle-half" id="themeIcon"></i>
-        </button>
-        <ul class="dropdown-menu dropdown-menu-end mg-theme-menu">
-          <li><h6 class="dropdown-header">Theme</h6></li>
-          <li><button type="button" class="dropdown-item mg-theme-opt" data-theme="auto"><i class="bi bi-circle-half"></i> Auto <small class="text-body-secondary">(as the device)</small></button></li>
-          <li><button type="button" class="dropdown-item mg-theme-opt" data-theme="light"><i class="bi bi-sun"></i> Light</button></li>
-          <li><button type="button" class="dropdown-item mg-theme-opt" data-theme="dark"><i class="bi bi-moon-stars"></i> Dark</button></li>
-        </ul>
-      </div>
+      <button type="button" class="btn btn-outline-secondary btn-sm mg-icon-btn" id="themeToggle"
+              title="Theme: Auto (as the device) – click for Light" aria-label="Theme">
+        <i class="bi bi-circle-half" id="themeIcon"></i>
+      </button>
       <a class="btn btn-primary btn-sm d-inline-flex align-items-center gap-1" href="{{ url_for('send_form') }}">
         <i class="bi bi-pencil-square"></i><span class="d-none d-sm-inline mg-send-label">Send</span>
       </a>
@@ -274,31 +266,27 @@
   })();
 </script>
 <script>
-  // Theme menu: Auto (default, follows the device) / Light / Dark.
+  // Theme button: each click steps Auto (default, follows the device) -> Light -> Dark -> Auto.
   (function () {
     var btn = document.getElementById('themeToggle');
     var icon = document.getElementById('themeIcon');
     if (!btn) return;
     var ICONS = { auto: 'bi-circle-half', light: 'bi-sun', dark: 'bi-moon-stars' };
     var NAMES = { auto: 'Auto (as the device)', light: 'Light', dark: 'Dark' };
+    var NEXT = { auto: 'light', light: 'dark', dark: 'auto' };
     function show() {
       var c = mgThemeChoice();
       if (icon) icon.className = 'bi ' + ICONS[c];
-      btn.title = 'Theme: ' + NAMES[c];
-      document.querySelectorAll('.mg-theme-opt').forEach(function (o) {
-        o.classList.toggle('active', o.getAttribute('data-theme') === c);
-      });
+      btn.title = 'Theme: ' + NAMES[c] + ' – click for ' + NAMES[NEXT[c]].replace(' (as the device)', '');
     }
-    document.querySelectorAll('.mg-theme-opt').forEach(function (o) {
-      o.addEventListener('click', function () {
-        var c = o.getAttribute('data-theme');
-        try {
-          if (c === 'auto') localStorage.removeItem('mg-theme');
-          else localStorage.setItem('mg-theme', c);
-        } catch (e) {}
-        mgApplyTheme();
-        show();
-      });
+    btn.addEventListener('click', function () {
+      var c = NEXT[mgThemeChoice()];
+      try {
+        if (c === 'auto') localStorage.removeItem('mg-theme');
+        else localStorage.setItem('mg-theme', c);
+      } catch (e) {}
+      mgApplyTheme();
+      show();
     });
     // In Auto, follow the device when it switches between light and dark.
     if (window.matchMedia) {

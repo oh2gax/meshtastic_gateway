@@ -107,11 +107,16 @@ if not TELEMETRY_DB_PATH:
 
 DEFAULT_ACTIVE_WINDOW = "2h"   # 2h, 6h, 1d, 1w, 1m supported
 DEFAULT_CHAT_LIMIT = 20
-DEFAULT_MAP_TRACK_POINTS = 60
+DEFAULT_MAP_TRACK_POINTS = 60          # default track on the map: the last 60 minutes
 
-# How many position rows to keep per node (separate from the UI 'minutes' filter).
-# insert_position() clamps this to 5..2000, so 2000 is the effective maximum.
-POSITION_KEEP_PER_NODE = 2000
+# Position history (map tracks) is kept by time: rows older than the retention
+# (Status page, default 30 days) are removed by the retention thread every hour.
+POSITION_RETENTION_KEY = "position_retention_days"
+POSITION_RETENTION_DEFAULT = 30
+POSITION_RETENTION_MIN = 1
+POSITION_RETENTION_MAX = 3650
+RETENTION_INTERVAL_SEC = 3600          # how often old positions / telemetry are removed
+TRACK_MAX_POINTS = 20000               # per node and request; longer tracks are thinned
 
 # How often we re-scan iface.nodes to pick up late-arriving / changed names & HW fields
 NODE_REFRESH_INTERVAL_SEC = 30
@@ -896,6 +901,22 @@ def init_db(conn: sqlite3.Connection) -> None:
             except Exception as e:
                 print(f"[DB] direct-signal migration: {e}")
 
+        # Position history used to keep the newest 2000 rows per node and stored the
+        # same fix again on every reconnect (node DB seeding). Remove those duplicates
+        # once; insert_position() skips them from now on.
+        cur.execute("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)")
+        if not cur.execute("SELECT 1 FROM settings WHERE key='positions_dedup_v1'").fetchone():
+            try:
+                cur.execute("""
+                DELETE FROM positions WHERE id NOT IN (
+                    SELECT MIN(id) FROM positions GROUP BY node_id, ts)
+                """)
+                if cur.rowcount:
+                    print(f"[DB] removed {cur.rowcount} duplicate position rows")
+                cur.execute("INSERT OR REPLACE INTO settings(key, value) VALUES('positions_dedup_v1', '1')")
+            except Exception as e:
+                print(f"[DB] position dedup: {e}")
+
         # migrate channel_name onto messages/outbox for older DBs
         for tbl in ("messages", "outbox"):
             if not _col_exists(cur, tbl, "channel_name"):
@@ -1171,26 +1192,76 @@ def update_node_direct_signal(conn: sqlite3.Connection, node_id: str, rssi: Opti
 
 
 def insert_position(conn: sqlite3.Connection, node_id: str, ts: int, lat: float, lon: float,
-                    alt: Optional[float], keep_last_n: int) -> None:
-    if not node_id:
-        return
-    keep_last_n = max(5, min(int(keep_last_n), 2000))
+                    alt: Optional[float]) -> bool:
+    """Add one point to the position history (map tracks). The same node and
+    time is stored once, and times more than an hour in the future (a node with
+    a wrong clock) are not stored. Old rows are removed by positions_prune()."""
+    if not node_id or ts is None:
+        return False
+    ts = int(ts)
+    if ts > utc_ts() + 3600 or ts <= 0:
+        return False
     with DB_LOCK:
         cur = conn.cursor()
         cur.execute("""
         INSERT INTO positions(node_id, ts, ts_iso, lat, lon, alt)
-        VALUES(?,?,?,?,?,?)
-        """, (node_id, ts, iso_utc(ts), lat, lon, alt))
-        cur.execute("""
-        DELETE FROM positions
-        WHERE node_id = ? AND id NOT IN (
-            SELECT id FROM positions
-            WHERE node_id = ?
-            ORDER BY ts DESC, id DESC
-            LIMIT ?
-        )
-        """, (node_id, node_id, keep_last_n))
+        SELECT ?, ?, ?, ?, ?, ?
+        WHERE NOT EXISTS (SELECT 1 FROM positions WHERE node_id = ? AND ts = ?)
+        """, (node_id, ts, iso_utc(ts), lat, lon, alt, node_id, ts))
+        added = cur.rowcount > 0
         conn.commit()
+    return added
+
+
+def position_retention_days(conn: sqlite3.Connection) -> int:
+    try:
+        d = int(get_setting(conn, POSITION_RETENTION_KEY, str(POSITION_RETENTION_DEFAULT)))
+    except (TypeError, ValueError):
+        d = POSITION_RETENTION_DEFAULT
+    return max(POSITION_RETENTION_MIN, min(POSITION_RETENTION_MAX, d))
+
+
+def positions_prune(conn: sqlite3.Connection, retention_days: int, now: Optional[int] = None) -> int:
+    """Remove position rows older than the retention (and rows dated more than a
+    day in the future), one node at a time so the database is never locked long."""
+    now = int(now if now is not None else utc_ts())
+    cutoff = now - int(retention_days) * 86400
+    with DB_LOCK:
+        ids = [r[0] for r in conn.execute("SELECT DISTINCT node_id FROM positions")]
+    removed = 0
+    for nid in ids:
+        with DB_LOCK:
+            cur = conn.cursor()
+            cur.execute("DELETE FROM positions WHERE node_id = ? AND (ts < ? OR ts > ?)",
+                        (nid, cutoff, now + 86400))
+            removed += cur.rowcount or 0
+            conn.commit()
+    return removed
+
+
+def positions_storage_info(conn: sqlite3.Connection) -> Dict[str, Any]:
+    with DB_LOCK:
+        rows, nodes, first = conn.execute(
+            "SELECT COUNT(*), COUNT(DISTINCT node_id), MIN(ts) FROM positions").fetchone()
+        size = None
+        try:   # exact size of the table and its index, when SQLite has the dbstat table
+            size = conn.execute("SELECT SUM(pgsize) FROM dbstat WHERE name IN ('positions', 'idx_positions_node_ts')"
+                                ).fetchone()[0]
+        except sqlite3.Error:
+            size = None
+    if size is None:
+        size = int((rows or 0) * 110)          # about 110 bytes per row with its index
+    try:
+        db_size = sum(os.path.getsize(p) for p in (DB_PATH, DB_PATH + "-wal") if os.path.exists(p))
+    except OSError:
+        db_size = 0
+    info = {"rows": rows or 0, "nodes": nodes or 0, "first_ts": first, "size_bytes": size,
+            "db_size_bytes": db_size, "per_year_bytes": None}
+    if first:
+        age = utc_ts() - int(first)
+        if age >= 2 * 86400 and size:
+            info["per_year_bytes"] = int(size / age * 365 * 86400)
+    return info
 
 def _is_broadcast_target(to_id: Optional[str], to_num: Optional[int]) -> bool:
     """Match the broadcast markers used by list_inbox so DMs and broadcasts
@@ -1681,7 +1752,10 @@ def start_unknown_cleanup_thread() -> threading.Thread:
     t.start()
     return t
 
-def list_nodes_with_position(conn: sqlite3.Connection, window_seconds: int) -> List[sqlite3.Row]:
+def list_nodes_with_position(conn: sqlite3.Connection, window_seconds: int,
+                             extra_ids: Optional[set] = None) -> List[sqlite3.Row]:
+    """Nodes with a known position heard within the window, plus the nodes in
+    extra_ids (e.g. the ones with a track in the chosen period) even if older."""
     conn.row_factory = sqlite3.Row
     cutoff = utc_ts() - window_seconds
     with DB_LOCK:
@@ -1693,38 +1767,56 @@ def list_nodes_with_position(conn: sqlite3.Connection, window_seconds: int) -> L
                last_hops, direct_rssi, direct_snr, direct_ts
         FROM nodes
         WHERE last_lat IS NOT NULL AND last_lon IS NOT NULL
-          AND last_seen_ts IS NOT NULL AND last_seen_ts >= ?
+          AND last_seen_ts IS NOT NULL
         ORDER BY last_seen_ts DESC
-        """, (cutoff,))
-        return cur.fetchall()
-
-def get_track_points(conn: sqlite3.Connection, node_id: str, minutes: int) -> List[Tuple[float, float]]:
-    """Return track points for the last N minutes, limited to the current
-    local calendar day (the Pi's timezone, e.g. Europe/Helsinki)."""
-    conn.row_factory = sqlite3.Row
-    minutes = max(1, min(int(minutes), 24 * 60))  # cap at 24h
-
-    now = utc_ts()
-    cutoff = now - minutes * 60
-
-    # limit to the current local date (local 00:00 .. now)
-    dt_now = datetime.fromtimestamp(now).astimezone()
-    start_of_day = int(dt_now.replace(hour=0, minute=0, second=0, microsecond=0).timestamp())
-    if cutoff < start_of_day:
-        cutoff = start_of_day
-
-    with DB_LOCK:
-        cur = conn.cursor()
-        cur.execute("""
-        SELECT lat, lon
-        FROM positions
-        WHERE node_id = ?
-          AND ts >= ?
-        ORDER BY ts ASC, id ASC
-        """, (node_id, cutoff))
+        """)
         rows = cur.fetchall()
+    extra = extra_ids or set()
+    return [r for r in rows if (r["last_seen_ts"] or 0) >= cutoff or r["node_id"] in extra]
 
-    return [(float(r["lat"]), float(r["lon"])) for r in rows]
+def get_track(conn: sqlite3.Connection, node_id: str, t0: int, t1: int,
+              max_points: int = TRACK_MAX_POINTS) -> Dict[str, Any]:
+    """Track of one node between t0 and t1 (epoch seconds): points [lat, lon, ts]
+    in time order, the distance travelled along them, first and last time. A
+    very long track is thinned to max_points (the first and last point stay)."""
+    with DB_LOCK:
+        rows = conn.execute("""
+        SELECT lat, lon, ts FROM positions
+        WHERE node_id = ? AND ts BETWEEN ? AND ?
+        ORDER BY ts ASC, id ASC
+        """, (node_id, int(t0), int(t1))).fetchall()
+    pts = [[round(float(r[0]), 6), round(float(r[1]), 6), int(r[2])] for r in rows]
+    km = 0.0
+    for a, b in zip(pts, pts[1:]):
+        km += haversine_km(a[0], a[1], b[0], b[1])
+    n = len(pts)
+    if n > max_points:
+        step = n / float(max_points)
+        keep = [pts[int(i * step)] for i in range(max_points - 1)] + [pts[-1]]
+        pts = keep
+    return {"pts": pts, "n": n, "km": round(km, 2),
+            "first_ts": rows[0][2] if rows else None, "last_ts": rows[-1][2] if rows else None}
+
+
+def track_counts(conn: sqlite3.Connection, t0: int, t1: int) -> Dict[str, int]:
+    """Number of stored positions per node between t0 and t1 (only nodes with a
+    known position can have any). One index range per node, so it stays quick
+    however long the history is."""
+    with DB_LOCK:
+        ids = [r[0] for r in conn.execute("SELECT node_id FROM nodes WHERE last_lat IS NOT NULL")]
+        out = {}
+        for nid in ids:
+            n = conn.execute("SELECT COUNT(*) FROM positions WHERE node_id = ? AND ts BETWEEN ? AND ?",
+                             (nid, int(t0), int(t1))).fetchone()[0]
+            if n:
+                out[nid] = n
+    return out
+
+
+def positions_oldest_ts(conn: sqlite3.Connection) -> Optional[int]:
+    with DB_LOCK:
+        r = conn.execute("SELECT MIN(ts) FROM positions").fetchone()
+    return int(r[0]) if r and r[0] is not None else None
 
 def chat_messages(conn: sqlite3.Connection, node_id: str, limit: int) -> List[Dict[str, Any]]:
     """Return chat history with the given node, direct messages only.
@@ -2129,7 +2221,6 @@ TELEMETRY_RETENTION_KEY = "telemetry_retention_days"
 TELEMETRY_RETENTION_DEFAULT = 365
 TELEMETRY_RETENTION_MIN = 7
 TELEMETRY_RETENTION_MAX = 3650
-TELEMETRY_PRUNE_INTERVAL_SEC = 6 * 3600
 TELEMETRY_RAW_MAX_POINTS = 1500       # more rows than this in a graph -> averages per time bucket
 TELEMETRY_TARGET_POINTS = 800
 TELEMETRY_BUCKETS = (300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200, 86400, 172800, 604800)
@@ -2583,20 +2674,29 @@ def telemetry_csv_rows(conn: sqlite3.Connection, node_num: int, t0: int, t1: int
     return head, out
 
 
-def _telemetry_prune_loop() -> None:
-    time.sleep(120)
+def _retention_loop() -> None:
+    """Every hour: remove positions and telemetry older than their retention.
+    The first run waits 10 minutes, so after an update there is time to change
+    the retention on the Status page before anything is removed."""
+    time.sleep(600)
     while True:
+        try:
+            n = positions_prune(DB_CONN, position_retention_days(DB_CONN))
+            if n:
+                print(f"[POSITIONS] removed {n} rows older than the retention")
+        except Exception as e:
+            print(f"[POSITIONS] prune error: {e}")
         try:
             n = telemetry_prune(TELEM_CONN, telemetry_retention_days(DB_CONN))
             if n:
                 print(f"[TELEMETRY] removed {n} rows older than the retention")
         except Exception as e:
             print(f"[TELEMETRY] prune error: {e}")
-        time.sleep(TELEMETRY_PRUNE_INTERVAL_SEC)
+        time.sleep(RETENTION_INTERVAL_SEC)
 
 
-def start_telemetry_prune_thread() -> threading.Thread:
-    th = threading.Thread(target=_telemetry_prune_loop, name="telemetry-prune", daemon=True)
+def start_retention_thread() -> threading.Thread:
+    th = threading.Thread(target=_retention_loop, name="retention", daemon=True)
     th.start()
     return th
 
@@ -2729,7 +2829,7 @@ class Gateway:
             )
 
             if pos and pos.get("time"):
-                insert_position(self.db, resolved_id, int(pos["time"]), pos["lat"], pos["lon"], pos.get("alt"), POSITION_KEEP_PER_NODE)
+                insert_position(self.db, resolved_id, int(pos["time"]), pos["lat"], pos["lon"], pos.get("alt"))
 
     def refresh_nodes_from_iface(self, force: bool = False) -> None:
         """Refresh long/short name + HW fields from iface.nodes (late-arriving / changed names)."""
@@ -2853,8 +2953,12 @@ class Gateway:
                     pass
 
             if pos:
-                p_ts = int(pos.get("time") or rx_time)
-                insert_position(self.db, from_id or "", p_ts, pos["lat"], pos["lon"], pos.get("alt"), POSITION_KEEP_PER_NODE)
+                # The fix time from the node; the receive time when it has none or
+                # it is clearly wrong (a node without a proper clock).
+                p_ts = int(pos.get("time") or 0)
+                if not p_ts or abs(p_ts - int(rx_time or utc_ts())) > 7 * 86400:
+                    p_ts = int(rx_time or utc_ts())
+                insert_position(self.db, from_id or "", p_ts, pos["lat"], pos["lon"], pos.get("alt"))
 
         except Exception as e:
             print(f"[GW] on_any_packet error: {e}")
@@ -3760,8 +3864,6 @@ def chat_send(node_id: str):
 def map_view():
     window = request.args.get("window", DEFAULT_ACTIVE_WINDOW)
     win_sec = parse_window_to_seconds(window)
-    track_n = int(request.args.get("n", str(DEFAULT_MAP_TRACK_POINTS)))
-    track_n = max(1, min(track_n, 24 * 60))
     rows = list_nodes_with_position(DB_CONN, win_sec)
     if rows:
         center_lat = float(rows[0]["last_lat"])
@@ -3775,7 +3877,10 @@ def map_view():
     focus = (request.args.get("focus", "") or "").strip()
     if not re.fullmatch(r"![0-9a-fA-F]{8}", focus):
         focus = ""
-    return render_template("map.html", host=HOST, rows=rows, window=window, track_n=track_n,
+    return render_template("map.html", host=HOST, rows=rows, window=window,
+                           track_default_min=DEFAULT_MAP_TRACK_POINTS,
+                           pos_oldest_ts=positions_oldest_ts(DB_CONN),
+                           pos_retention_days=position_retention_days(DB_CONN),
                            center_lat=center_lat, center_lon=center_lon,
                            carto_api_key=CARTO_API_KEY, trace_id=trace_id, focus=focus)
 
@@ -3849,7 +3954,13 @@ def traceroute_json(tr_id: int):
 def map_data():
     window = request.args.get("window", DEFAULT_ACTIVE_WINDOW)
     win_sec = parse_window_to_seconds(window)
-    rows = list_nodes_with_position(DB_CONN, win_sec)
+    # Track period of the side panel: the number of track points per node in it.
+    # With period=1 (a chosen day / time), nodes with a track in it are listed
+    # even when they were not heard within the window.
+    t0, t1 = _track_window()
+    counts = track_counts(DB_CONN, t0, t1)
+    extra = {k for k, v in counts.items() if v} if request.args.get("period") == "1" else set()
+    rows = list_nodes_with_position(DB_CONN, win_sec, extra)
 
     # Gateway's own last known position (for distance calc).
     own_lat = own_lon = None
@@ -3915,29 +4026,43 @@ def map_data():
             "direct_rssi": r["direct_rssi"],
             "direct_snr": r["direct_snr"],
             "direct_ts": r["direct_ts"],
+            "track_pts": counts.get(r["node_id"], 0),
+            "in_window": (last_seen_ts or 0) >= now_ts - win_sec,
         })
-    return jsonify({"nodes": nodes})
+    return jsonify({"nodes": nodes, "t0": t0, "t1": t1})
+
+
+def _track_window() -> Tuple[int, int]:
+    """(t0, t1) of a track request: ?from=&to= (epoch seconds, a chosen day and
+    time), or ?minutes= (the last N minutes; ?n= is the old name)."""
+    now = utc_ts()
+    try:
+        t0 = int(request.args.get("from") or 0)
+        t1 = int(request.args.get("to") or 0)
+    except ValueError:
+        t0 = t1 = 0
+    if t0 and t1 and t1 > t0:
+        return t0, min(t1, now + 3600)
+    try:
+        minutes = int(request.args.get("minutes") or request.args.get("n") or DEFAULT_MAP_TRACK_POINTS)
+    except ValueError:
+        minutes = DEFAULT_MAP_TRACK_POINTS
+    minutes = max(1, min(minutes, POSITION_RETENTION_MAX * 1440))
+    return now - minutes * 60, now
 
 
 @app.get("/map/tracks")
 def map_tracks():
-    """Return polyline points for one or more node ids."""
-    ids_raw = request.args.get("ids", "") or ""
-    try:
-        n = int(request.args.get("n", str(DEFAULT_MAP_TRACK_POINTS)))
-    except Exception:
-        n = DEFAULT_MAP_TRACK_POINTS
-    n = max(1, min(n, 24 * 60))
-
-    ids = [s.strip() for s in ids_raw.split(",") if s.strip()]
-    tracks: Dict[str, List[Tuple[float, float]]] = {}
+    """Tracks of one or more nodes (?ids=a,b,c) in the chosen period."""
+    ids = [s.strip() for s in (request.args.get("ids", "") or "").split(",") if s.strip()][:50]
+    t0, t1 = _track_window()
+    tracks: Dict[str, Any] = {}
     for node_id in ids:
         try:
-            pts = get_track_points(DB_CONN, node_id, n)
+            tracks[node_id] = get_track(DB_CONN, node_id, t0, t1)
         except Exception:
-            pts = []
-        tracks[node_id] = pts
-    return jsonify({"tracks": tracks})
+            tracks[node_id] = {"pts": [], "n": 0, "km": 0, "first_ts": None, "last_ts": None}
+    return jsonify({"t0": t0, "t1": t1, "tracks": tracks})
 
 
 @app.get("/services")
@@ -4205,6 +4330,12 @@ def status_view():
         telem = {"path": TELEMETRY_DB_PATH, "size_bytes": 0, "nodes": 0, "series": 0, "points": 0,
                  "first_ts": None, "per_year_bytes": None}
     telem["retention_days"] = telemetry_retention_days(DB_CONN)
+    try:
+        posinfo = positions_storage_info(DB_CONN)
+    except Exception:
+        posinfo = {"rows": 0, "nodes": 0, "first_ts": None, "size_bytes": 0, "db_size_bytes": 0,
+                   "per_year_bytes": None}
+    posinfo["retention_days"] = position_retention_days(DB_CONN)
 
     return render_template(
         "status.html", host=HOST, extra_head="",
@@ -4218,7 +4349,22 @@ def status_view():
         unknown_auto_age_hours=UNKNOWN_NODE_AUTO_CLEAN_AGE_SEC // 3600,
         telem=telem, telem_saved=request.args.get("telem_saved"),
         retention_min=TELEMETRY_RETENTION_MIN, retention_max=TELEMETRY_RETENTION_MAX,
+        posinfo=posinfo, pos_saved=request.args.get("pos_saved"),
+        pos_retention_min=POSITION_RETENTION_MIN, pos_retention_max=POSITION_RETENTION_MAX,
     )
+
+
+@app.post("/status/positions", endpoint="status_positions")
+def status_positions():
+    try:
+        days = int(request.form.get("retention_days", ""))
+    except ValueError:
+        return redirect(url_for("status_view", pos_saved="bad") + "#positions")
+    days = max(POSITION_RETENTION_MIN, min(POSITION_RETENTION_MAX, days))
+    set_setting(DB_CONN, POSITION_RETENTION_KEY, str(days))
+    threading.Thread(target=lambda: positions_prune(DB_CONN, days), name="positions-prune-now",
+                     daemon=True).start()
+    return redirect(url_for("status_view", pos_saved=str(days)) + "#positions")
 
 
 @app.post("/status/telemetry", endpoint="status_telemetry")
@@ -4316,7 +4462,7 @@ def start_gateway_thread() -> threading.Thread:
 if __name__ == "__main__":
     gw_thread = start_gateway_thread()
     cleanup_thread = start_unknown_cleanup_thread()
-    telemetry_prune_thread = start_telemetry_prune_thread()
+    retention_thread = start_retention_thread()
     try:
         app.run(host=WEB_HOST, port=WEB_PORT, debug=False, use_reloader=False, threaded=True)
     finally:

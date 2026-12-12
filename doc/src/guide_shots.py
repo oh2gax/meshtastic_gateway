@@ -123,6 +123,27 @@ def car_track():
     return pts
 
 
+def yesterday_trips():
+    """Yesterday (UTC): the car drives to the city in the morning, and the bike
+    tracker does a ride around the bay in the afternoon (node, ts, lat, lon)."""
+    import math
+    day0 = (NOW // 86400 - 1) * 86400
+    out = []
+    a, b = (60.2005, 24.6905), (60.1700, 24.9400)      # home -> city, 06:40-07:22
+    for i in range(22):
+        f = i / 21
+        out.append(("!a1b2c3d4", day0 + 6 * 3600 + 40 * 60 + i * 120,
+                    round(a[0] + (b[0] - a[0]) * f - 0.008 * math.sin(math.pi * f), 5),
+                    round(a[1] + (b[1] - a[1]) * f, 5)))
+    c = (60.1765, 24.8205)                              # a loop around the bay, 12:05-14:25
+    for i in range(71):
+        ang = 2 * math.pi * i / 70
+        r = 0.018 + 0.004 * math.sin(3 * ang)
+        out.append(("!5e10a007", day0 + 12 * 3600 + 5 * 60 + i * 120,
+                    round(c[0] + r * math.sin(ang), 5), round(c[1] + 2.0 * r * (1 - math.cos(ang)) - 0.01, 5)))
+    return out
+
+
 def build_demo_telemetry(g) -> None:
     """A year of invented telemetry, every 30 minutes, written straight into the
     demo telemetry database: a solar node with a weather sensor (Lake Base), a
@@ -265,7 +286,7 @@ def build_demo(g) -> None:
                       hw_model=hw, last_seen_ts=ago(mins), last_rssi=rssi, last_snr=snr,
                       lat=lat, lon=lon, pos_ts=ago(mins) if lat else None, last_hops=hops)
         if lat:
-            g.insert_position(conn, nid, ago(mins), lat, lon, None, 2000)
+            g.insert_position(conn, nid, ago(mins), lat, lon, None)
     # signal when heard directly: the 0-hop nodes now, and two relayed nodes earlier
     for nid, ln, sn, hw, lat, lon, rssi, snr, hops, mins in NODES:
         if hops == 0 and rssi is not None:
@@ -273,7 +294,9 @@ def build_demo(g) -> None:
     g.update_node_direct_signal(conn, "!5e10a004", -79, 3.25, ago(300))     # Lake Base, direct this morning
     g.update_node_direct_signal(conn, "!5e10a007", -86, 0.5, ago(150))      # Bike Tracker, passed nearby
     for lat, lon, mins in car_track():
-        g.insert_position(conn, "!a1b2c3d4", ago(mins), lat, lon, None, 2000)
+        g.insert_position(conn, "!a1b2c3d4", ago(mins), lat, lon, None)
+    for nid, ts, lat, lon in yesterday_trips():
+        g.insert_position(conn, nid, ts, lat, lon, None)
 
     g.upsert_channel(conn, GW, 0, "", "PRIMARY")
     g.upsert_channel(conn, GW, 1, "OH2GAX", "SECONDARY")
@@ -420,12 +443,14 @@ async def shoot(chrome: str | None, assets: str | None) -> None:
         return p if os.path.exists(p) else None
 
     async with async_playwright() as p:
-        kw = {"executable_path": chrome, "args": ["--no-sandbox"]} if chrome else {}
+        kw = {"executable_path": chrome, "args": ["--no-sandbox", "--lang=en-GB"]} if chrome else {"args": ["--lang=en-GB"]}
+        # 24-hour times and day/month/year in the date and time boxes, as in Finland
+        kw["env"] = dict(os.environ, LANG="en_GB.UTF-8", LANGUAGE="en_GB", LC_ALL="en_GB.UTF-8")
         browser = await p.chromium.launch(**kw)
 
         async def page(width=1440, height=900, theme="light", scale=1.5):
             ctx = await browser.new_context(viewport={"width": width, "height": height},
-                                            device_scale_factor=scale)
+                                            device_scale_factor=scale, locale="en-GB")
             await ctx.add_init_script(f"try{{localStorage.setItem('mg-theme','{theme}')}}catch(e){{}}")
             # show the lists sorted by distance in the figures
             await ctx.add_init_script("try{if(!localStorage.getItem('mg-nodes-sort'))localStorage.setItem('mg-nodes-sort',"
@@ -498,6 +523,28 @@ async def shoot(chrome: str | None, assets: str | None) -> None:
         await pg.wait_for_timeout(600)
         await snap(pg, "map", full=False)
 
+        # tracks of yesterday's trips: Day / time mode, whole day, car and bike
+        await pg.evaluate("""() => {
+            localStorage.setItem('mg-map-track', JSON.stringify({mode: 'period', minutes: 60}));
+            const d = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+            sessionStorage.setItem('mg-map-track-period', JSON.stringify({day: d, from: '06:00', to: '15:00'}));
+            sessionStorage.setItem('mg-map-track-nodes', JSON.stringify(['!a1b2c3d4', '!5e10a007']));
+        }""")
+        await pg.goto(base + "/map?window=1d")
+        await pg.wait_for_timeout(1500)
+        await pg.evaluate("""(gj) => {
+            const el = document.getElementById('map'); el.style.background = '#dcebf7';
+            L.geoJSON(JSON.parse(gj), {style: {color: '#9aa5b1', weight: 1, fillColor: '#f6f3ec', fillOpacity: 1}})
+             .addTo(map).bringToBack();
+        }""", outline)
+        await pg.evaluate("() => fitTracks()")
+        await pg.wait_for_timeout(800)
+        await snap(pg, "map_period", clip={"x": 0, "y": 64, "width": 1440, "height": 640})
+        await pg.evaluate("""() => {
+            localStorage.removeItem('mg-map-track');
+            sessionStorage.removeItem('mg-map-track-period'); sessionStorage.removeItem('mg-map-track-nodes');
+        }""")
+
         # route of traceroute 4 on the map
         await pg.goto(base + "/map?window=1d&trace=4")
         await pg.wait_for_timeout(1500)
@@ -528,13 +575,21 @@ async def shoot(chrome: str | None, assets: str | None) -> None:
         await pg.set_viewport_size({"width": 1440, "height": 900})
 
         # Active Nodes: the traceroute button with its hop-limit menu open
-        await pg.set_viewport_size({"width": 1440, "height": 700})
+        await pg.set_viewport_size({"width": 1440, "height": 1300})
         await pg.goto(base + "/nodes?window=1d")
         await pg.wait_for_timeout(800)
+        # bring the row near the top, so the menu opens downwards
+        await pg.evaluate("""() => { const f = document.querySelector('form:has(input[value="!5e10a001"])');
+            window.scrollBy(0, f.getBoundingClientRect().top - 190); }""")
+        await pg.wait_for_timeout(300)
         await pg.click('form:has(input[value="!5e10a001"]) .dropdown-toggle')
         await pg.wait_for_timeout(500)
-        box = await pg.eval_on_selector('form:has(input[value="!5e10a001"])', "e => { const r = e.getBoundingClientRect(); return {x: r.x, y: r.y}; }")
-        await snap(pg, "nodes_trace_menu", clip={"x": 300, "y": max(0, box["y"] - 70), "width": 1140, "height": 380})
+        box = await pg.evaluate("""() => {
+            const f = document.querySelector('form:has(input[value="!5e10a001"])').getBoundingClientRect();
+            const m = document.querySelector('.dropdown-menu.show').getBoundingClientRect();
+            return {top: Math.min(f.top, m.top), bottom: Math.max(f.bottom, m.bottom)}; }""")
+        y = max(0, box["top"] - 80)
+        await snap(pg, "nodes_trace_menu", clip={"x": 300, "y": y, "width": 1140, "height": box["bottom"] + 16 - y})
         await pg.set_viewport_size({"width": 1440, "height": 900})
 
         # What's new / Guides / About window

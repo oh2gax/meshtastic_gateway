@@ -43,7 +43,7 @@
 \pagestyle{fancy}
 \fancyhf{}
 \fancyhead[L]{\small\itshape Meshtastic Gateway --- how to read and use the web page}
-\fancyhead[R]{\small\itshape User guide, version 1.20 --- December 2026}
+\fancyhead[R]{\small\itshape User guide, version 1.21 --- December 2026}
 \fancyfoot[C]{\small\thepage}
 \renewcommand{\headrulewidth}{0.3pt}
 \hypersetup{pdftitle={Meshtastic Gateway - User guide},pdfauthor={Otso Laakso, OH2GAX}}
@@ -69,7 +69,7 @@
 \begin{document}
 \thispagestyle{plain}
 \begin{center}
-{\small Meshtastic Gateway project \quad$\cdot$\quad User guide, version 1.20 \quad$\cdot$\quad 12 December 2026}\par\vspace{10pt}
+{\small Meshtastic Gateway project \quad$\cdot$\quad User guide, version 1.21 \quad$\cdot$\quad 12 December 2026}\par\vspace{10pt}
 {\LARGE\bfseries Meshtastic Gateway}\par\vspace{5pt}
 {\large\bfseries How to read and use the web page:\\ nodes, messages, the map, services and the gateway itself}\par\vspace{8pt}
 {\normalsize Otso Laakso (OH2GAX)}\par
@@ -178,6 +178,7 @@ The start page lists every node heard within the chosen \textbf{window}: \ui{2h}
 Column & Meaning \\
 \midrule
 Last seen & When any packet from the node was last received (UTC or local time, see Section~\ref{sec:page}). \\
+Last heard & How long ago that was: \ui{< 1 min}, \ui{15 min}, \ui{2 h 5 min}, \ui{3 d 4 h}. It counts on by itself every 30~seconds, measured by the gateway's clock. \\
 Node & The node ID. \\
 Name & Long name and, in brackets, the short name. A node whose names have not been heard yet is shown by its ID (\cmd{!5e10a009} in the figure). \\
 HW & The hardware model the node reports, e.g.\ \cmd{HELTEC\_V3}, \cmd{RAK4631}, \cmd{TRACKER\_T1000\_E}. \\
@@ -195,7 +196,7 @@ Distance & How far the node's last position is from the gateway's own position, 
 \item \textbf{grey italic} values: the node has only been heard via relays; these are the last relay's values, not the node's.
 \end{itemize}
 
-\lead{Sorting.} Click a column heading --- \ui{Last seen}, \ui{Name}, \ui{RSSI}, \ui{SNR}, \ui{Hops} or \ui{Distance} --- to sort the list by it; click again to reverse the order. The heading shows $\blacktriangle$ or $\blacktriangledown$. Nodes without a value (no position, no name \dots) always come last, and when sorting by RSSI or SNR the grey relay values come after the nodes' own direct values. The page remembers the order, also when it refreshes itself; at first it is the newest first.
+\lead{Sorting.} Click a column heading --- \ui{Last seen}, \ui{Last heard} (the most recent first), \ui{Name}, \ui{RSSI}, \ui{SNR}, \ui{Hops} or \ui{Distance} --- to sort the list by it; click again to reverse the order. The heading shows $\blacktriangle$ or $\blacktriangledown$. Nodes without a value (no position, no name \dots) always come last, and when sorting by RSSI or SNR the grey relay values come after the nodes' own direct values. The page remembers the order, also when it refreshes itself; at first it is the newest first.
 
 \lead{Search.} The box next to the window buttons shows only the nodes whose long or short name, ID or hardware contains what you type; with several words, all must match. Next to it, \ui{3 of 12} tells how many match and \ui{show all} clears the search. \ui{Enter} opens the node page of the first match, \ui{Esc} clears the box, and \ui{/} jumps to it from anywhere on the page. The search stays while the page refreshes itself and when you change the window; when nothing matches, links offer a longer window.
 

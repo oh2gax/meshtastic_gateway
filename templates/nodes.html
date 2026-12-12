@@ -30,6 +30,7 @@
   <table class="table table-sm table-hover align-middle" id="nodesTable">
     <thead><tr>
       <th class="sortable" data-key="seen" data-type="num" title="Sort by last seen">Last seen</th>
+      <th class="sortable" data-key="age" data-type="num" title="How long ago the node was last heard. Click to sort (most recent first).">Last heard</th>
       <th>Node</th>
       <th class="sortable" data-key="name" data-type="text" title="Sort by name">Name</th>
       <th>HW</th>
@@ -48,7 +49,7 @@
       {%- set sig_kind = ('lastdirect' if use_direct else 'relay') if relayed else 'direct' -%}
       {%- set sig_rssi = r['direct_rssi'] if use_direct else r['last_rssi'] -%}
       {%- set sig_snr = r['direct_snr'] if use_direct else r['last_snr'] -%}
-      <tr data-seen="{{ r['last_seen_ts'] or '' }}"
+      <tr data-seen="{{ r['last_seen_ts'] or '' }}" data-age="{{ -r['last_seen_ts'] if r['last_seen_ts'] else '' }}"
           data-q="{{ [r['long_name'] or '', r['short_name'] or '', r['node_id'], r['hw_model'] or '']|join(' ')|lower }}"
           data-href="{{ url_for('node_view', node_id=r['node_id']) }}"
           data-name="{{ node_display(r['long_name'], r['short_name'], '')|lower }}"
@@ -57,6 +58,7 @@
           data-hops="{{ r['last_hops'] if r['last_hops'] is not none else '' }}"
           data-dist="{{ r['distance_km'] if r['distance_km'] is not none else '' }}">
         <td class="mono small text-nowrap">{{ ui.ts(r["last_seen_ts"], r["last_seen_iso"]) }}</td>
+        <td class="mono small text-nowrap node-age" data-ts="{{ r['last_seen_ts'] or '' }}"></td>
         <td class="node-id">{{ r["node_id"] }}</td>
         <td class="fw-medium"><a class="node-link" href="{{ url_for('node_view', node_id=r['node_id']) }}" title="Node page: details, signal history, neighbours">{{ node_display(r["long_name"], r["short_name"], r["node_id"]) }}</a>{% if newer_ids.get(r['node_id']) %}
           <a class="chip chip-oldid" href="{{ url_for('node_view', node_id=newer_ids[r['node_id']]) }}" title="Earlier ID of this device: it now uses {{ newer_ids[r['node_id']] }} (e.g. after a firmware update)">old ID</a>{% endif %}</td>
@@ -108,7 +110,7 @@
         </td>
       </tr>
     {% else %}
-      <tr><td colspan="10" class="empty-state"><i class="bi bi-diagram-3"></i>No nodes heard in this window.</td></tr>
+      <tr><td colspan="11" class="empty-state"><i class="bi bi-diagram-3"></i>No nodes heard in this window.</td></tr>
     {% endfor %}
     </tbody>
   </table>
@@ -169,7 +171,7 @@
       th.addEventListener('click', function () {
         var key = th.getAttribute('data-key');
         // Text sorts A-Z first; numbers: distance and hops nearest first, the rest highest first.
-        var first = (th.getAttribute('data-type') === 'text' || key === 'dist' || key === 'hops') ? 'asc' : 'desc';
+        var first = (th.getAttribute('data-type') === 'text' || key === 'dist' || key === 'hops' || key === 'age') ? 'asc' : 'desc';
         var dir = (state && state.key === key) ? (state.dir === 'asc' ? 'desc' : 'asc') : first;
         state = { key: key, dir: dir };
         try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {}
@@ -214,7 +216,7 @@
         }).join(' · ');
         var tr = document.createElement('tr');
         tr.className = 'mg-nomatch';
-        tr.innerHTML = '<td colspan="10" class="empty-state"><i class="bi bi-search"></i>No node matching <b>' +
+        tr.innerHTML = '<td colspan="11" class="empty-state"><i class="bi bi-search"></i>No node matching <b>' +
           esc(box.value.trim()) + '</b> among the ' + rows.length + ' heard in ' + esc(WIN) + '.' +
           (longer ? '<div class="mt-1">Longer window: ' + longer + '</div>' : '') + '</td>';
         body.appendChild(tr);
@@ -255,6 +257,40 @@
     };
     window.addEventListener('mg-live-update', function (ev) { if (ev.detail && ev.detail.name === 'nodes') update(); });
     update();
+  })();
+
+  // "Last heard": how long ago, e.g. "15 min" or "2 h 5 min". Counted on the
+  // page against the gateway's clock (not the browser's), every 30 s and for
+  // the rows of each soft refresh before they are swapped in.
+  (function () {
+    var table = document.getElementById('nodesTable');
+    if (!table) return;
+    var skew = {{ server_now|int }} * 1000 - Date.now();   // gateway clock - browser clock
+    function ago(s) {
+      if (s < 60) return '< 1 min';
+      var m = Math.floor(s / 60);
+      if (m < 60) return m + ' min';
+      var h = Math.floor(m / 60);
+      if (h < 24) return h + ' h' + (m % 60 ? ' ' + (m % 60) + ' min' : '');
+      var d = Math.floor(h / 24);
+      return d + ' d' + (d < 7 && h % 24 ? ' ' + (h % 24) + ' h' : '');
+    }
+    function fill(root) {
+      var now = (Date.now() + skew) / 1000;
+      root.querySelectorAll('td.node-age').forEach(function (td) {
+        var ts = parseInt(td.getAttribute('data-ts') || '', 10);
+        var txt = isNaN(ts) ? '—' : ago(Math.max(0, now - ts));
+        if (td.textContent !== txt) td.textContent = txt;
+      });
+    }
+    window.mgLivePrep = window.mgLivePrep || {};
+    var prev = window.mgLivePrep.nodes;
+    window.mgLivePrep.nodes = function (body) {
+      if (typeof prev === 'function') prev(body);
+      fill(body);
+    };
+    fill(table.tBodies[0]);
+    setInterval(function () { fill(table.tBodies[0]); }, 30000);
   })();
 </script>
 {% endblock %}

@@ -9,6 +9,10 @@ User-facing notes are in `doc/whats_new.md` (shown in the What's new window).
 ## [2026-12-12]
 
 ### Added (late afternoon)
+- **Active Nodes: *Last heard* column** (*< 1 min*, *15 min*, *2 h 5 min*, *3 d 4 h*). Filled on the page from
+  `data-ts` against the gateway's clock (`server_now` → offset to the browser clock), every 30 s and in
+  `mgLivePrep.nodes` before a soft-refresh swap, so the server HTML stays the same between refreshes. Sortable
+  (`data-age` = −last seen; first click: most recent first).
 - **Active Nodes search.** Box in the toolbar (`#nodesSearch`); rows carry `data-q` (long and short name, ID,
   hardware) and are hidden when not all words match. Applied in `mgLivePrep.nodes` after the sort, so the soft
   refresh swaps in rows that are already filtered; `N of M · show all`, no-match row with longer windows, Enter

@@ -4783,7 +4783,7 @@ def nodes():
     except Exception:
         telem_ids = set()
     return render_template("nodes.html", host=HOST, extra_head="", rows=rows, window=window,
-                           newer_ids=newer_node_ids(DB_CONN),
+                           newer_ids=newer_node_ids(DB_CONN), server_now=utc_ts(),
                            hop_default=hop_default, my_id=(gateway.my_id or ""),
                            own_pos_known=own is not None, telem_ids=telem_ids)
 

@@ -76,8 +76,9 @@ main { flex: 1 0 auto; }
   .mg-navbar .mg-send-label { display: none !important; }
   .mg-tz-btn .bi { display: none; }
 }
-/* A little more room on wide screens. */
-@media (min-width: 1400px) { .container-xl { max-width: 1440px; } }
+/* Use the width of a wide screen (1920 px: small margins), but stop growing
+   on very wide ones, where long table rows get hard to read. */
+@media (min-width: 1400px) { .container-xl { max-width: 1840px; padding-left: 1.25rem; padding-right: 1.25rem; } }
 .mg-navbar .nav-link.active { opacity: 1; background: var(--mg-accent-soft); color: var(--mg-accent); font-weight: 600; }
 .mg-navbar .nav-link.has-unread { color: #dc3545; opacity: 1; }
 .mg-navbar .nav-link.has-unread::after {
@@ -182,6 +183,21 @@ pre.debugbox, .logbox {
 .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 4px; }
 .dot-recent { background: #22c55e; } .dot-old { background: #3b82f6; }
 #map { height: 72vh; border-radius: var(--mg-radius); border: 1px solid var(--mg-border); }
+/* Map page: fixed side column, the map takes the rest. */
+.map-layout { display: flex; flex-direction: column; gap: 1rem; }
+.map-main { min-width: 0; }
+@media (min-width: 768px) {
+  .map-layout { flex-direction: row; align-items: flex-start; }
+  .map-side { flex: 0 0 300px; width: 300px; display: flex; flex-direction: column; }
+  .map-main { flex: 1 1 auto; }
+  .map-side .map-nodes { flex: 1 1 auto; min-height: 150px; display: flex; flex-direction: column; }
+  .map-side .map-nodes .sidebar { flex: 1 1 auto; max-height: none; min-height: 0; overflow: auto; }
+}
+@media (min-width: 1400px) { .map-side { flex-basis: 340px; width: 340px; } }
+.map-box:fullscreen { background: var(--bs-body-bg); }
+.map-box:fullscreen #map { height: 100% !important; border: 0; border-radius: 0; }
+.mg-fs a { display: flex !important; align-items: center; justify-content: center; font-size: 15px; color: #333; }
+[data-bs-theme="dark"] .mg-fs a { color: #333; }
 [data-bs-theme="dark"] .leaflet-popup-content-wrapper,
 [data-bs-theme="dark"] .leaflet-popup-tip { background: #1b2028; color: #e6e9ef; }
 [data-bs-theme="dark"] .leaflet-container a { color: #8ab4f8; }

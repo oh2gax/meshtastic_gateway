@@ -4,8 +4,10 @@ Short notes for users of the web page, newest first. Each version is one day of 
 (v.DDMMYYYY). The full technical history is in CHANGELOG.md. The newest heading gives the
 version shown in the navigation bar.
 
-## v.12122026 — Node pages, links on the map, cmd ping and cmd fcast, track history, telemetry graphs
+## v.12122026 — Bigger map, node pages, links on the map, cmd ping and cmd fcast, track history, telemetry graphs
 
+- **Bigger map** — the Map now fills the window down to its bottom edge, and the node list beside it is just as tall (it scrolls). On a 1920 × 1080 screen the map is about 1.7 times bigger than before. A new **full-screen** button under the zoom buttons shows the map alone on the whole screen; *Esc* returns.
+- **Wider pages on big screens** — all pages now use up to 1840 pixels of a wide screen instead of 1440, so tables and graphs get more room. On phones and smaller screens nothing changes.
 - **A page for every node** — click a node's name in Active Nodes (or *Details* on the map) for everything about it: details, a **signal history** (RSSI, SNR, hops and packets in 30-minute steps, measured by the gateway for every node), its telemetry graphs, its neighbours, and the latest messages, traceroutes and service requests.
 - **Who hears whom** — tick *Links* on the Map to draw lines between nodes that have heard each other, coloured by SNR (green, amber, red). They come from what the gateway hears directly, from traceroutes and from neighbour reports.
 - **`cmd ping`** — send it to the gateway and it tells how it heard you: *direct, SNR 6.5 dB, RSSI −95 dBm*, or via how many hops.
@@ -27,7 +29,7 @@ version shown in the navigation bar.
 - **Auto-refresh without flicker** — Active Nodes, Outbox, Chat and Broadcast no longer reload the whole page. The gateway is asked in the background and only the list is updated, and only when something has changed, so the page does not blink and keeps its sort order and scroll position. While a menu (such as the traceroute ▾) is open or you are reading a tooltip, the update waits a moment. In Chat and Broadcast you can keep typing while new messages come in, and the list stays at the newest message if you were there.
 
 - **New license** — Meshtastic Gateway is now licensed under the **GNU General Public License v3** (before: MIT), the same license as the Meshtastic Python library it is built on. You may still use, study, change and share it, also commercially; a work based on it must also be shared under the GPLv3 with its source code. *About* shows the copyright and the license, and the README tells how to credit the project.
-- **User guide 1.15** — node pages, links on the map, `cmd ping` and `cmd fcast`, system health, the fixes above, map tracks by day and time, position history, the theme button and the telemetry graphs.
+- **User guide 1.16** — the bigger map and its full-screen button, node pages, links on the map, `cmd ping` and `cmd fcast`, system health, the fixes above, map tracks by day and time, position history, the theme button and the telemetry graphs.
 
 ## v.16112026 — Traceroute: see the path to any node, on the page and on the map
 

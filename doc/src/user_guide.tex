@@ -43,7 +43,7 @@
 \pagestyle{fancy}
 \fancyhf{}
 \fancyhead[L]{\small\itshape Meshtastic Gateway --- how to read and use the web page}
-\fancyhead[R]{\small\itshape User guide, version 1.15 --- December 2026}
+\fancyhead[R]{\small\itshape User guide, version 1.16 --- December 2026}
 \fancyfoot[C]{\small\thepage}
 \renewcommand{\headrulewidth}{0.3pt}
 \hypersetup{pdftitle={Meshtastic Gateway - User guide},pdfauthor={Otso Laakso, OH2GAX}}
@@ -69,7 +69,7 @@
 \begin{document}
 \thispagestyle{plain}
 \begin{center}
-{\small Meshtastic Gateway project \quad$\cdot$\quad User guide, version 1.15 \quad$\cdot$\quad 12 December 2026}\par\vspace{10pt}
+{\small Meshtastic Gateway project \quad$\cdot$\quad User guide, version 1.16 \quad$\cdot$\quad 12 December 2026}\par\vspace{10pt}
 {\LARGE\bfseries Meshtastic Gateway}\par\vspace{5pt}
 {\large\bfseries How to read and use the web page:\\ nodes, messages, the map, services and the gateway itself}\par\vspace{8pt}
 {\normalsize Otso Laakso (OH2GAX)}\par
@@ -313,6 +313,8 @@ The map shows the last known position of every node that has sent one and was he
 Under a node's \ui{track} box the list shows how many positions it has in the chosen time. The panel lists the ticked nodes in their track colours with the number of positions and the distance travelled; click one to zoom to its track. \ui{Zoom to tracks} shows them all, \ui{Clear} removes them, and a link offers to tick all nodes that have a track in the chosen time. On the map, a hollow circle marks the start of a track and a filled one its end; the small dots are the positions in between --- point at one to see when the node was there. Click a track for its summary. The ticked nodes and the chosen time are kept while you move between pages.
 
 \fig{map_period.jpg}{1.0}{\ui{Day / time}: yesterday from 06:00 to 15:00. The car drove to the city in the morning (blue, from the hollow start circle to the filled end), the bike tracker went round the bay in the afternoon (red).}
+\lead{Size.} On a computer screen the map fills the window down to its bottom edge, and the column on the left is just as tall; its node list scrolls. The \textbf{full-screen} button under the zoom buttons shows the map alone on the whole screen, with the details, tracks and links as before; press it again or \ui{Esc} to come back. On a phone the cards come first and the map below them.
+
 In light mode the map is OpenStreetMap; in dark mode it is the dark CARTO map. The dark map needs a free CARTO key in \cmd{api\_keys.py} (Section~\ref{sec:pi}), otherwise it shows a watermark.
 
 \section{Traceroute}\label{sec:trace}

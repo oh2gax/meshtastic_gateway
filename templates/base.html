@@ -120,7 +120,7 @@
   </div>
 </nav>
 
-<main class="container-xl py-4">
+<main class="{% block main_class %}container-xl py-4{% endblock %}">
   {% set _err = request.args.get('err') %}
   {% if _err and _err in mg_notices %}
     <div class="alert alert-warning d-flex align-items-start gap-2 py-2" role="alert">

@@ -572,7 +572,7 @@ async def shoot(chrome: str | None, assets: str | None) -> None:
         }""", outline)
         await pg.evaluate("() => fitTracks()")
         await pg.wait_for_timeout(800)
-        await snap(pg, "map_period", clip={"x": 0, "y": 64, "width": 1440, "height": 640})
+        await snap(pg, "map_period", full=False)
         await pg.evaluate("""() => {
             localStorage.removeItem('mg-map-track');
             sessionStorage.removeItem('mg-map-track-period'); sessionStorage.removeItem('mg-map-track-nodes');

@@ -4,6 +4,7 @@
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
 <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
 {% endblock %}
+{% block main_class %}container-xl py-3{% endblock %}
 {% block body %}
 <div class="page-head">
   <h5><i class="bi bi-geo-alt"></i> Map
@@ -21,8 +22,8 @@
   </div>
 </div>
 
-<div class="row g-3">
-  <div class="col-md-3">
+<div class="map-layout">
+  <div class="map-side">
     <div class="card mb-3" id="trackCard"><div class="card-body p-2 small">
       <div class="d-flex justify-content-between align-items-center mb-2 px-1">
         <div class="card-title-sm mb-0">Tracks</div>
@@ -66,7 +67,7 @@
       <div id="trkSummary" class="mt-2 px-1"></div>
     </div></div>
 
-    <div class="card">
+    <div class="card map-nodes">
       <div class="card-body sidebar p-2">
         <div class="d-flex justify-content-between align-items-center mb-2 px-1">
           <div class="card-title-sm mb-0">Nodes <span class="text-lowercase fw-normal">(click to zoom)</span></div>
@@ -110,8 +111,8 @@
     </div></div>
   </div>
 
-  <div class="col-md-9">
-    <div class="position-relative">
+  <div class="map-main">
+    <div class="position-relative map-box" id="mapBox">
       <div id="map"></div>
       <div id="trLegend" class="tr-legend card card-body py-2 px-3 small" style="display:none"></div>
     </div>
@@ -128,6 +129,63 @@
   }
 
   const map = L.map('map').setView([{{ center_lat }}, {{ center_lon }}], {{ 12 if rows|length else 10 }});
+
+  // On a computer screen the map fills the window down to the bottom edge and
+  // the side column is as tall as the map (its node list scrolls). Phones keep
+  // the plain stacked layout.
+  const mapEl = document.getElementById('map');
+  const mapSide = document.querySelector('.map-side');
+  function fitMap() {
+    if (document.fullscreenElement) { map.invalidateSize(); return; }
+    if (window.innerWidth < 768) {
+      mapEl.style.height = ''; mapSide.style.height = '';
+    } else {
+      const top = mapEl.getBoundingClientRect().top + window.scrollY;
+      let h = Math.max(420, Math.round(window.innerHeight - top - 16));
+      mapSide.style.height = h + 'px';
+      // A short window with the day/time picker and the link legend open:
+      // the node list is at its smallest, so the map grows to match instead.
+      if (mapSide.scrollHeight > h + 1) { h = mapSide.scrollHeight; mapSide.style.height = h + 'px'; }
+      mapEl.style.height = h + 'px';
+    }
+    map.invalidateSize();
+  }
+  fitMap();
+  let fitTimer = null;
+  const fitSoon = () => { clearTimeout(fitTimer); fitTimer = setTimeout(fitMap, 120); };
+  window.addEventListener('resize', fitSoon);
+  if (window.ResizeObserver) {
+    const ro = new ResizeObserver(fitSoon);
+    Array.from(mapSide.children).forEach(c => { if (!c.classList.contains('map-nodes')) ro.observe(c); });
+  }
+
+  // Full screen button under the zoom buttons (where the browser allows it).
+  if (document.fullscreenEnabled) {
+    const box = document.getElementById('mapBox');
+    const FsControl = L.Control.extend({
+      options: { position: 'topleft' },
+      onAdd() {
+        const bar = L.DomUtil.create('div', 'leaflet-bar mg-fs');
+        const a = L.DomUtil.create('a', '', bar);
+        a.href = '#'; a.setAttribute('role', 'button');
+        a.title = 'Full screen'; a.innerHTML = '<i class="bi bi-arrows-fullscreen"></i>';
+        L.DomEvent.disableClickPropagation(bar);
+        L.DomEvent.on(a, 'click', ev => {
+          L.DomEvent.preventDefault(ev);
+          if (document.fullscreenElement) document.exitFullscreen();
+          else box.requestFullscreen().catch(() => {});
+        });
+        document.addEventListener('fullscreenchange', () => {
+          const on = document.fullscreenElement === box;
+          a.title = on ? 'Exit full screen (Esc)' : 'Full screen';
+          a.innerHTML = on ? '<i class="bi bi-fullscreen-exit"></i>' : '<i class="bi bi-arrows-fullscreen"></i>';
+          setTimeout(fitMap, 50);
+        });
+        return bar;
+      }
+    });
+    new FsControl().addTo(map);
+  }
 
   // Theme-aware tile layers: standard OSM for light, CARTO Dark Matter for dark.
   const lightTiles = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {

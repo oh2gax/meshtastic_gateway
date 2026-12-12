@@ -8,6 +8,17 @@ User-facing notes are in `doc/whats_new.md` (shown in the What's new window).
 
 ## [2026-12-12]
 
+### Added (late afternoon)
+- **Bigger map.** On screens ≥ 768 px the Map is a flex layout: fixed side column (300 px, 340 px from 1400 px)
+  and the map takes the rest. `fitMap()` sets the map height to the window bottom (min 420 px) and the side
+  column to the same height, the node list scrolling inside (`.map-nodes`); when the side column cannot fit
+  (short window, *Day / time* and the link legend open) the map grows to the column instead. Re-fitted on
+  window resize and by a `ResizeObserver` on the Tracks and Refresh cards. Phones keep the stacked layout.
+  Full-screen control (Leaflet control under the zoom, Fullscreen API on `#mapBox`, hidden where
+  `document.fullscreenEnabled` is false, e.g. iPhone Safari).
+- **Wider pages.** `.container-xl` grows to 1840 px (before 1440) from 1400 px up, with 1.25 rem side padding;
+  `base.html` has a `main_class` block for pages that need another container.
+
 ### Added (afternoon)
 - **Node page** `/node/<id>` (`templates/node.html`): details, actions, signal + telemetry graphs (telemetry.js
   "single node" mode, `data-single="1"`, signal groups first), neighbours (`links_list`), recent DMs and

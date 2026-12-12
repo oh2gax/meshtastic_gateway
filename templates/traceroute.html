@@ -89,7 +89,20 @@
 </div>
 
 <div class="card table-card">
-  <div class="card-body pb-0"><div class="card-title-sm mb-2">History</div></div>
+  {%- set keep = {'id': sel_id} if sel_id else {} -%}
+  <div class="card-body pb-0 d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+    <div class="card-title-sm mb-0">History
+      <span class="text-lowercase fw-normal">({{ total }} traceroute{{ '' if total == 1 else 's' }}{% if pages > 1 %}, page {{ page }} of {{ pages }}{% endif %})</span></div>
+    <div class="d-flex align-items-center gap-2">
+      <span class="toolbar-label">Show</span>
+      <div class="btn-group btn-group-sm seg" role="group" aria-label="Traceroutes per page">
+        {%- for n in page_sizes %}
+        <a class="btn btn-outline-secondary {% if n == per_page %}active{% endif %}"
+           href="{{ url_for('traceroute_view', n=n, **keep) }}" title="{{ n }} per page">{{ n }}</a>
+        {%- endfor %}
+      </div>
+    </div>
+  </div>
   <div class="table-responsive">
   <table class="table table-sm table-hover align-middle">
     <thead><tr><th>Time</th><th>Node</th><th>Hop limit</th><th>Out / back</th><th>Result</th><th>Asked by</th><th></th></tr></thead>
@@ -103,7 +116,7 @@
         <td>{{ ui.tr_badge(v) }}</td>
         <td class="small">{% if v.source == 'cmd' %}<code>cmd trace</code>{% else %}web page{% endif %}</td>
         <td><div class="row-actions">
-          <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('traceroute_view', id=v.id) }}" title="Show"><i class="bi bi-eye"></i></a>
+          <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('traceroute_view', id=v.id, page=page, n=per_page) }}" title="Show"><i class="bi bi-eye"></i></a>
           {% if v.status == 'done' %}<a class="btn btn-sm btn-outline-primary" href="{{ url_for('map_view', trace=v.id, window='1m') }}" title="Show on map"><i class="bi bi-geo-alt"></i></a>{% endif %}
         </div></td>
       </tr>
@@ -113,6 +126,21 @@
     </tbody>
   </table>
   </div>
+  {% if pages > 1 %}
+  <nav class="card-body pt-2 d-flex justify-content-center" aria-label="History pages">
+    <ul class="pagination pagination-sm mb-0 flex-wrap">
+      <li class="page-item {% if page <= 1 %}disabled{% endif %}">
+        <a class="page-link" href="{{ url_for('traceroute_view', page=page - 1, n=per_page, **keep) }}" aria-label="Newer"><i class="bi bi-chevron-left"></i></a></li>
+      {% for p in page_links %}
+        {% if p is none %}<li class="page-item disabled"><span class="page-link">…</span></li>
+        {% else %}<li class="page-item {% if p == page %}active{% endif %}">
+          <a class="page-link" href="{{ url_for('traceroute_view', page=p, n=per_page, **keep) }}"{% if p == page %} aria-current="page"{% endif %}>{{ p }}</a></li>{% endif %}
+      {% endfor %}
+      <li class="page-item {% if page >= pages %}disabled{% endif %}">
+        <a class="page-link" href="{{ url_for('traceroute_view', page=page + 1, n=per_page, **keep) }}" aria-label="Older"><i class="bi bi-chevron-right"></i></a></li>
+    </ul>
+  </nav>
+  {% endif %}
 </div>
 
 {% if sel and sel.status in ('queued', 'sent') %}

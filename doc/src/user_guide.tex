@@ -43,7 +43,7 @@
 \pagestyle{fancy}
 \fancyhf{}
 \fancyhead[L]{\small\itshape Meshtastic Gateway --- how to read and use the web page}
-\fancyhead[R]{\small\itshape User guide, version 1.25 --- December 2026}
+\fancyhead[R]{\small\itshape User guide, version 1.26 --- December 2026}
 \fancyfoot[C]{\small\thepage}
 \renewcommand{\headrulewidth}{0.3pt}
 \hypersetup{pdftitle={Meshtastic Gateway - User guide},pdfauthor={Otso Laakso, OH2GAX}}
@@ -69,7 +69,7 @@
 \begin{document}
 \thispagestyle{plain}
 \begin{center}
-{\small Meshtastic Gateway project \quad$\cdot$\quad User guide, version 1.25 \quad$\cdot$\quad 12 December 2026}\par\vspace{10pt}
+{\small Meshtastic Gateway project \quad$\cdot$\quad User guide, version 1.26 \quad$\cdot$\quad 12 December 2026}\par\vspace{10pt}
 {\LARGE\bfseries Meshtastic Gateway}\par\vspace{5pt}
 {\large\bfseries How to read and use the web page:\\ nodes, messages, the map, services and the gateway itself}\par\vspace{8pt}
 {\normalsize Otso Laakso (OH2GAX)}\par
@@ -355,7 +355,7 @@ failed & The radio reported an error, for example \cmd{NO\_RESPONSE} or \cmd{MAX
 \end{tabularx}
 \end{center}
 
-\ui{Repeat} runs the same traceroute again, \ui{Show on map} draws it (below) and \ui{Chat} opens the conversation with the node. The \textbf{history} lists the last 50 traceroutes with their hop limit, the hops out and back, the result and who asked: the web page, or a node with \cmd{cmd trace}.
+\ui{Repeat} runs the same traceroute again, \ui{Show on map} draws it (below) and \ui{Chat} opens the conversation with the node. The \textbf{history} lists the traceroutes, newest first, with their hop limit, the hops out and back, the result and who asked: the web page, or a node with \cmd{cmd trace}. \ui{Show 10 / 20 / 50 / 100} in its heading chooses how many are on one page (20 at first; the choice is remembered), the buttons under the list go to the other pages, and the heading tells how many there are in all. A traceroute you opened stays open while you change pages.
 
 \fig{map_trace.jpg}{1.0}{The same traceroute on the map: the way there in orange, the way back dashed purple. The relay marked \textbf{?} has no position and is skipped.}
 

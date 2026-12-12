@@ -49,7 +49,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Optional, List, Tuple
 
-from flask import (Flask, request, redirect, url_for, render_template, jsonify, abort, send_from_directory,
+from flask import (Flask, request, redirect, url_for, render_template, jsonify, abort, send_from_directory, make_response,
                    Response)
 from meshtastic.tcp_interface import TCPInterface
 from pubsub import pub
@@ -2522,14 +2522,37 @@ def tr_get(conn: sqlite3.Connection, tr_id: int) -> Optional[sqlite3.Row]:
         return cur.fetchone()
 
 
-def tr_list(conn: sqlite3.Connection, limit: int = 50) -> List[sqlite3.Row]:
+def tr_list(conn: sqlite3.Connection, limit: int = 50, offset: int = 0) -> List[sqlite3.Row]:
     conn.row_factory = sqlite3.Row
     with DB_LOCK:
         cur = conn.cursor()
         cur.execute("""SELECT t.*, n.long_name AS target_long, n.short_name AS target_short
                        FROM traceroutes t LEFT JOIN nodes n ON n.node_id = t.target_id
-                       ORDER BY t.created_ts DESC, t.id DESC LIMIT ?""", (int(limit),))
+                       ORDER BY t.created_ts DESC, t.id DESC LIMIT ? OFFSET ?""", (int(limit), max(0, int(offset))))
         return cur.fetchall()
+
+
+def tr_count(conn: sqlite3.Connection) -> int:
+    with DB_LOCK:
+        return int(conn.execute("SELECT COUNT(*) FROM traceroutes").fetchone()[0])
+
+
+TR_PAGE_SIZES = (10, 20, 50, 100)
+TR_PAGE_DEFAULT = 20
+TR_PAGE_COOKIE = "mg_tr_per_page"
+
+
+def page_links(page: int, pages: int, around: int = 2) -> List[Optional[int]]:
+    """Page numbers to show: the first, the last and a few around the current
+    one; None marks a gap (shown as an ellipsis)."""
+    want = {1, pages} | set(range(page - around, page + around + 1))
+    out: List[Optional[int]] = []
+    for p in range(1, pages + 1):
+        if p in want:
+            if out and out[-1] is not None and p - out[-1] > 1:
+                out.append(None)
+            out.append(p)
+    return out
 
 
 def tr_update(conn: sqlite3.Connection, tr_id: int, **fields: Any) -> None:
@@ -4969,13 +4992,30 @@ def traceroute_view():
     except Exception:
         sel_id = 0
     target = (request.args.get("target", "") or "").strip()
-    rows = tr_list(DB_CONN, limit=50)
+    # History in pages: 10 / 20 / 50 / 100 per page, the choice kept in a cookie.
+    def _size(v: Optional[str]) -> Optional[int]:
+        try:
+            return int(v) if v and int(v) in TR_PAGE_SIZES else None
+        except (TypeError, ValueError):
+            return None
+    asked = _size(request.args.get("n"))
+    per_page = asked or _size(request.cookies.get(TR_PAGE_COOKIE)) or TR_PAGE_DEFAULT
+    total = tr_count(DB_CONN)
+    pages = max(1, -(-total // per_page))
+    try:
+        page = int(request.args.get("page", "1") or 1)
+    except (TypeError, ValueError):
+        page = 1
+    page = min(max(1, page), pages)
+    rows = tr_list(DB_CONN, limit=per_page, offset=(page - 1) * per_page)
     sel = None
     if sel_id:
         r = tr_get(DB_CONN, sel_id)
         sel = tr_view(DB_CONN, r, gateway.my_id) if r else None
-    elif rows:
-        sel = tr_view(DB_CONN, rows[0], gateway.my_id)
+    else:
+        newest = rows[:1] if page == 1 else tr_list(DB_CONN, limit=1)
+        if newest:
+            sel = tr_view(DB_CONN, newest[0], gateway.my_id)
     history = []
     for r in rows:
         v = tr_view(DB_CONN, r, gateway.my_id)
@@ -4989,13 +5029,19 @@ def traceroute_view():
         all_nodes = list_all_nodes_for_picker(DB_CONN)
     except Exception:
         all_nodes = []
-    return render_template("traceroute.html", host=HOST, sel=sel, history=history,
+    resp = make_response(render_template(
+                           "traceroute.html", host=HOST, sel=sel, history=history,
+                           page=page, pages=pages, per_page=per_page, total=total,
+                           page_sizes=TR_PAGE_SIZES, page_links=page_links(page, pages), sel_id=sel_id,
                            target=target or (sel["target"]["id"] if sel else ""),
                            all_nodes=all_nodes, my_id=(gateway.my_id or ""),
                            hop_default=hop_default, busy=busy, wait=wait,
                            connected=gateway.is_connected(),
                            min_interval=TRACEROUTE_MIN_INTERVAL_SEC,
-                           msg=(request.args.get("msg", "") or ""))
+                           msg=(request.args.get("msg", "") or "")))
+    if asked:
+        resp.set_cookie(TR_PAGE_COOKIE, str(asked), max_age=365 * 86400, samesite="Lax")
+    return resp
 
 
 @app.post("/traceroute/start")

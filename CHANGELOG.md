@@ -9,6 +9,10 @@ User-facing notes are in `doc/whats_new.md` (shown in the What's new window).
 ## [2026-12-12]
 
 ### Added (late afternoon)
+- **Map: nodes at exactly the same point** (same lat/lon to 6 decimals, e.g. positions at reduced precision that
+  snap to the same cell centre) are drawn in a column 18 px right of the point, 20 px apart (`findStacks()`,
+  `stackPos()`, screen-pixel offsets recomputed on `zoomend`), with thin lines to a dot at the real position
+  (`stackLayer`, redrawn only when the groups or the zoom change). Popup, links and tracks keep the real position.
 - **Map: short names on the map.** Tick box *Short names on the map* (`#showLabels`, localStorage
   `mg-map-labels`, default off): every marker gets a permanent tooltip (`.node-label`) with the short name (long
   name or ID without one) instead of the hover tooltip; `bindNodeLabel()` rebinds on toggle and on each refresh;

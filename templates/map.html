@@ -273,6 +273,7 @@
   map.createPane("linksPane");
   map.getPane("linksPane").style.zIndex = 390;
   const linkLayer = L.layerGroup().addTo(map);
+  const stackLayer = L.layerGroup().addTo(map);   // lines from moved circles to their shared point
   const markerLayer = L.layerGroup().addTo(map);
   const trackLayer = L.layerGroup().addTo(map);
 
@@ -536,6 +537,63 @@
     }
   }
 
+  // ---- Nodes at exactly the same point (e.g. positions shared at reduced
+  // precision, which all snap to the centre of the same square): their circles
+  // are drawn in a small column just right of the point, each with a thin line
+  // to a dot at the real position, so every one can be seen, clicked and
+  // labelled. The offset is in screen pixels, so it looks the same at any zoom;
+  // the details box, links and tracks keep the real position.
+  let stacks = new Map();     // node_id -> {lat, lon, i, n}
+  let stackKey = "";
+  function stackPos(s) {
+    const p = map.latLngToLayerPoint([s.lat, s.lon]).add([18, (s.i - (s.n - 1) / 2) * 20]);
+    return map.layerPointToLatLng(p);
+  }
+  function markerPos(n) {
+    const s = stacks.get(n.node_id);
+    return s ? stackPos(s) : L.latLng(n.lat, n.lon);
+  }
+  function findStacks(nodes) {
+    const groups = new Map();
+    for (const n of nodes) {
+      if (n.lat == null || n.lon == null) continue;
+      const k = Number(n.lat).toFixed(6) + "," + Number(n.lon).toFixed(6);
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k).push(n);
+    }
+    const out = new Map();
+    for (const g of groups.values()) {
+      if (g.length < 2) continue;
+      g.sort((a, b) => (a.name || "").localeCompare(b.name || "") || a.node_id.localeCompare(b.node_id));
+      g.forEach((n, i) => out.set(n.node_id, {lat: n.lat, lon: n.lon, i, n: g.length}));
+    }
+    return out;
+  }
+  function drawStacks(force) {
+    const key = map.getZoom() + "|" + [...stacks].map(([id, s]) => `${id}:${s.i}/${s.n}@${s.lat},${s.lon}`).join(";");
+    if (!force && key === stackKey) return;
+    stackKey = key;
+    stackLayer.clearLayers();
+    const dots = new Set();
+    for (const [id, s] of stacks) {
+      const m = markers.get(id);
+      if (!m || !markerLayer.hasLayer(m)) continue;
+      L.polyline([[s.lat, s.lon], m.getLatLng()], {color: "#64748b", weight: 1.2, opacity: 0.85, interactive: false})
+        .addTo(stackLayer).bringToBack();
+      const k = s.lat + "," + s.lon;
+      if (!dots.has(k)) {
+        dots.add(k);
+        L.circleMarker([s.lat, s.lon], {radius: 3, weight: 0, fillColor: "#475569", fillOpacity: 0.9, interactive: false})
+          .bindTooltip(`${s.n} nodes report this same point`, {direction: "left", offset: [-4, 0]})
+          .addTo(stackLayer);
+      }
+    }
+  }
+  map.on("zoomend", () => {
+    for (const [id, s] of stacks) { const m = markers.get(id); if (m) m.setLatLng(stackPos(s)); }
+    drawStacks(true);
+  });
+
   async function refreshMarkersAndList() {
     const q = trackQuery();
     q.set("window", MAP_WINDOW);
@@ -552,13 +610,14 @@
     // only new ones added, and an open details box only gets its text changed
     // when something in it changed, so it never closes and reopens (no flicker).
     const listed = new Set();
+    stacks = findStacks(data.nodes);
     for (const n of data.nodes) {
       listed.add(n.node_id);
       const fill   = n.recent ? "#22c55e" : "#3b82f6";
       const stroke = n.recent ? "#15803d" : "#1d4ed8";
       let m = markers.get(n.node_id);
       if (!m) {
-        m = L.circleMarker([n.lat, n.lon], {
+        m = L.circleMarker(markerPos(n), {
           radius: 8,
           fillColor: fill,
           color: stroke,
@@ -568,8 +627,8 @@
         });
         markers.set(n.node_id, m);
       } else {
-        const ll = m.getLatLng();
-        if (ll.lat !== n.lat || ll.lng !== n.lon) m.setLatLng([n.lat, n.lon]);
+        const pos = markerPos(n);
+        if (!m.getLatLng().equals(pos)) m.setLatLng(pos);
         if (m.options.fillColor !== fill) m.setStyle({ fillColor: fill, color: stroke });
       }
       const html = popupHtml(n);
@@ -585,6 +644,7 @@
     for (const [id, m] of markers) {
       if (!listed.has(id) && markerLayer.hasLayer(m)) markerLayer.removeLayer(m);
     }
+    drawStacks(false);
     applySearchToMarkers();
     focusNode(data.nodes);
     refreshLinks(false);

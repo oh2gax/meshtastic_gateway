@@ -392,6 +392,28 @@ The web UI has no authentication by default. If exposed beyond your LAN, put it 
 
 ## License
 
-This project is released under the **MIT License** — you're free to use, copy, modify, distribute, and reuse the code, including in commercial projects, as long as the original copyright notice and the license text are included with substantial portions of the code. The full license text is in the [`LICENSE`](LICENSE) file at the repository root.
+Copyright © 2026 Otso Laakso (OH2GAX)
 
-If you build something interesting on top of it, a quick note (or a star on the repo) is appreciated but not required. 73 — Otso, OH2GAX.
+This project is licensed under the **GNU General Public License v3.0**. You are free to use, study, modify and distribute this software under the terms of the GPLv3. Any derivative work must also be distributed under the same license.
+
+See the [LICENSE](LICENSE) file for the full license text, or visit [https://www.gnu.org/licenses/gpl-3.0.html](https://www.gnu.org/licenses/gpl-3.0.html).
+
+The project uses several open-source libraries which retain their own respective licenses: the [Meshtastic Python library](https://github.com/meshtastic/python) (GPLv3), [Flask](https://flask.palletsprojects.com/) (BSD-3-Clause), [PyPubSub](https://github.com/schollii/pypubsub) (BSD-2-Clause), [Bootstrap](https://getbootstrap.com/) and [Bootstrap Icons](https://icons.getbootstrap.com/) (MIT) and [Leaflet](https://leafletjs.com/) (BSD-2-Clause). Map data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors (ODbL). Meshtastic® is a registered trademark of Meshtastic LLC; this project is not affiliated with it.
+
+### Credit and commercial use
+
+Meshtastic Gateway is free software: you may use it — also commercially — under the terms of the GPLv3. If you build on it, for example as the base of a product, a service, a publication or a research project, a mention of the original project and its author is much appreciated, for example in the documentation, the "About" page or the credits:
+
+> Based on Meshtastic Gateway by Otso Laakso (OH2GAX) — https://github.com/oh2gax/meshtastic_gateway
+
+A short note to the author (a GitHub issue is fine) is also welcome — it is always nice to hear where the work is being used. For publications and research, GitHub's **Cite this repository** button (from [CITATION.cff](CITATION.cff)) gives a ready-made citation.
+
+When you distribute the software or a work based on it, the GPLv3 itself requires, in short (the [LICENSE](LICENSE) text is what counts):
+
+- keeping the copyright notice above and the license notices intact;
+- marking your changes, with a date;
+- releasing the whole work under the GPLv3 and giving its recipients the source code — so a closed-source (proprietary) product cannot include this code.
+
+If you are interested in other licensing terms, please contact the author via GitHub.
+
+73 — Otso, OH2GAX.

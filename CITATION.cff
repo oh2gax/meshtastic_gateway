@@ -1,0 +1,17 @@
+cff-version: 1.2.0
+message: "If you use Meshtastic Gateway or build on it, please credit it as below."
+title: "Meshtastic Gateway"
+abstract: "Web-based Meshtastic messaging, mapping and debugging gateway for Heltec V3 / V4 nodes over WiFi (TCP), with a Flask + SQLite web UI and automatic services (METAR, TAF, solar, WSPR, traceroute)."
+type: software
+authors:
+  - family-names: Laakso
+    given-names: Otso
+    alias: OH2GAX
+repository-code: "https://github.com/oh2gax/meshtastic_gateway"
+license: GPL-3.0-only
+keywords:
+  - Meshtastic
+  - LoRa
+  - mesh network
+  - amateur radio
+  - gateway

@@ -6,6 +6,19 @@ User-facing notes are in `doc/whats_new.md` (shown in the What's new window).
 
 ---
 
+## [2026-12-12]
+
+### Changed
+- License changed from MIT to the **GNU General Public License v3.0** (`LICENSE`), matching the GPLv3
+  Meshtastic Python library the gateway uses.
+- README: copyright notice, the licenses of the libraries used, and a new section *Credit and commercial use*
+  (how to credit the project when building on it, and the GPLv3 obligations in short); new `CITATION.cff`
+  (GitHub "Cite this repository").
+- About window: a *License* row with the copyright and GNU GPL v3 (was "MIT License").
+- User guide 1.10: license note updated.
+
+---
+
 ## [2026-11-16]
 
 ### Added

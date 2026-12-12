@@ -4,6 +4,11 @@ Short notes for users of the web page, newest first. Each version is one day of 
 (v.DDMMYYYY). The full technical history is in CHANGELOG.md. The newest heading gives the
 version shown in the navigation bar.
 
+## v.12122026 — Now free software under the GNU GPL v3
+
+- **New license** — Meshtastic Gateway is now licensed under the **GNU General Public License v3** (before: MIT), the same license as the Meshtastic Python library it is built on. You may still use, study, change and share it, also commercially; a work based on it must also be shared under the GPLv3 with its source code. *About* shows the copyright and the license, and the README tells how to credit the project.
+- **User guide 1.10** — the license note at the end is updated.
+
 ## v.16112026 — Traceroute: see the path to any node, on the page and on the map
 
 - **Traceroute from Active Nodes** — the green route button on each row starts a traceroute with one click; the small ▾ next to it lets you choose the hop limit (1–7) for that run. The button remembers the hop limit you used last.

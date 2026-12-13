@@ -6,9 +6,9 @@ User-facing notes are in `doc/whats_new.md` (shown in the What's new window).
 
 ---
 
-## [2026-12-12]
+## [2026-12-13]
 
-### Added (late afternoon)
+### Added
 - **Relays: Heard via / Passes on.** Every received packet (not via MQTT, not our own) is counted in the new
   table `relays(src, relayer, day, n, n1, last_ts, last_snr)` by the node that passed it on: `relayNode` (last
   byte of the relay's node number, firmware 2.6+) matched against the nodes heard directly in the last 3 days
@@ -16,6 +16,18 @@ User-facing notes are in `doc/whats_new.md` (shown in the What's new window).
   hops > 0 but no byte, `=` when heard directly. `relay_note()` also records links (source `relay`): relay →
   gateway with the packet's SNR, and for hops == 1 sender → relay (SNR unknown). Node page: *Heard via*
   (`relays_via()`) and *Passes on* (`relays_for()`), last 30 days; rows older than 60 days are removed hourly.
+- **Version in the navigation bar**: `app_version` as small text left of the ✨ button (`#navVersion`,
+  `.mg-version`, from 992 px up); clicking it opens What's new like the button and the footer link.
+
+### Fixed
+- Map: link lines gave no details once a track had been shown: the canvas of the track time dots (overlay pane,
+  400) covered the links pane (390) and took the pointer over the whole map. New order: tracks 400, links 410,
+  node circles in their own pane 420 (so they stay clickable). Each link also gets an invisible 14 px band that
+  carries the tooltip (the visible line thickens while pointed at), so it no longer has to be hit exactly.
+
+## [2026-12-12]
+
+### Added (late afternoon)
 - **Traceroute history in pages.** `?n=` 10 / 20 / 50 / 100 per page (default 20, kept in the cookie
   `mg_tr_per_page`; an invalid value falls back to the saved one) and `?page=` (clamped); `tr_list(limit, offset)`,
   `tr_count()`, `page_links()` (first, last, ±2 around the current page, gaps as …). The selected traceroute
@@ -101,10 +113,6 @@ User-facing notes are in `doc/whats_new.md` (shown in the What's new window).
   routes, and the template uses `MAP_WINDOW = {{ window|tojson }}` with `encodeURIComponent`.
 
 ### Fixed
-- Map: link lines gave no details once a track had been shown: the canvas of the track time dots (overlay pane,
-  400) covered the links pane (390) and took the pointer over the whole map. New order: tracks 400, links 410,
-  node circles in their own pane 420 (so they stay clickable). Each link also gets an invisible 14 px band that
-  carries the tooltip (the visible line thickens while pointed at), so it no longer has to be hit exactly.
 - Map: the details box of a node blinked at every refresh (2–10 s): all markers were removed and added again,
   which closed the popup before it was reopened. Markers are now updated in place (removed only when the node
   leaves the list, added only when new), the popup text is replaced only when it changed (`setPopupContent`),

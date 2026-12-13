@@ -69,7 +69,7 @@
 \begin{document}
 \thispagestyle{plain}
 \begin{center}
-{\small Meshtastic Gateway project \quad$\cdot$\quad User guide, version 1.27 \quad$\cdot$\quad 12 December 2026}\par\vspace{10pt}
+{\small Meshtastic Gateway project \quad$\cdot$\quad User guide, version 1.27 \quad$\cdot$\quad 13 December 2026}\par\vspace{10pt}
 {\LARGE\bfseries Meshtastic Gateway}\par\vspace{5pt}
 {\large\bfseries How to read and use the web page:\\ nodes, messages, the map, services and the gateway itself}\par\vspace{8pt}
 {\normalsize Otso Laakso (OH2GAX)}\par
@@ -146,14 +146,14 @@ Section~\ref{sec:mesh} explains Meshtastic as far as needed to read the page; Se
 \infobox{Words used in this guide.}{\textbf{Node}: a Meshtastic radio. \textbf{Node ID}: its fixed address, \cmd{!} and eight hex digits. \textbf{DM}: direct (private) message. \textbf{Broadcast}: a message to everybody on a channel. \textbf{Hops}: how many relays a packet passed on its way to the gateway (0 = heard directly). \textbf{RSSI}: received signal strength in dBm (about $-40$ is very strong, $-120$ is at the limit). \textbf{SNR}: signal-to-noise ratio in dB; LoRa can still decode below 0\,dB, down to about $-20$\,dB. \textbf{ACK}: acknowledgement of a DM. \textbf{UTC}: the page shows times in UTC unless you switch to local time.}
 
 \section{The page at a glance}\label{sec:page}
-\fig{navbar.jpg}{1.0}{The top bar. From the left: the pages, the unread-messages badge, What's new, the UTC / local time switch, the theme button and Send.}
+\fig{navbar.jpg}{1.0}{The top bar. From the left: the pages, the unread-messages badge, the version and What's new, the UTC / local time switch, the theme button and Send.}
 
 \lead{The top bar} stays at the top of every page:
 \begin{itemize}[leftmargin=1.2em]
 \item the \textbf{title} (it opens Active Nodes) and the pages: \ui{Inbox}, \ui{Outbox}, \ui{Active Nodes}, \ui{Broadcast}, \ui{Chat}, \ui{Map}, \ui{Debug}, \ui{Status} and \ui{Services}. The page you are on is highlighted;
 \item \ui{Broadcast} turns \textbf{red with a red dot} when a new broadcast has arrived since you last opened the Broadcast page;
 \item the red \textbf{envelope badge} (``2 new'') appears when there are unread direct messages; it opens the Inbox. It is checked every 5 seconds, so it appears without reloading the page;
-\item the \textbf{sparkle button} opens \ui{What's new}; a red dot on it means notes you have not read yet (Section~\ref{sec:whatsnew});
+\item the \textbf{version}, e.g.\ \cmd{v.13122026}, and the \textbf{sparkle button} next to it open \ui{What's new}; a red dot on the button means notes you have not read yet (Section~\ref{sec:whatsnew}). The version is shown on wider screens only;
 \item the \textbf{clock} button (\ui{UTC} / \ui{Local}) chooses the time zone of all times, see below;
 \item the \textbf{theme} button (a half-filled circle, sun or moon) switches between \ui{Auto}, \ui{Light} and \ui{Dark} (Section~\ref{sec:theme});
 \item \ui{Send} opens the form for a new message (Section~\ref{sec:send}).
@@ -486,7 +486,7 @@ Besides messages and positions, nodes send \emph{telemetry}: their own \emph{dev
 \section{What's new, Guides and About}\label{sec:whatsnew}
 \figpair{whatsnew.jpg}{guides.jpg}{fig:whatsnew}{}{The window opened with the sparkle button. Left: What's new. Right: Guides, where this guide is.}
 
-The sparkle button in the top bar (or the version in the footer) opens a window with three tabs:
+The sparkle button in the top bar (or the version next to it or in the footer) opens a window with three tabs:
 \begin{itemize}[leftmargin=1.2em]
 \item \ui{What's new}: short notes about each version, newest first. Each version is one day of development and is named by its date, \cmd{v.15112026}. A red dot on the button means there are notes you have not opened yet; it goes away when you open the window.
 \item \ui{Guides}: the guides and documents of the gateway as PDF files, with \ui{Open} and \ui{Download}. This user guide is one of them.

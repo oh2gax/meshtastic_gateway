@@ -79,6 +79,8 @@
          title="You have unread direct messages">
         <i class="bi bi-envelope-fill"></i> <span id="newMsgText">1 new</span>
       </a>
+      {% if app_version %}<a href="#" class="mg-version d-none d-lg-inline" id="navVersion"
+         title="Software version – click for what's new">{{ app_version }}</a>{% endif %}
       <button type="button" class="btn btn-outline-secondary btn-sm mg-icon-btn position-relative" id="whatsNewBtn"
               data-version="{{ app_version }}" title="What's new{% if app_version %} in {{ app_version }}{% endif %}">
         <i class="bi bi-stars"></i><span class="wn-dot" id="whatsNewDot" style="display:none;"></span>
@@ -269,6 +271,8 @@
     btn.addEventListener('click', open);
     var foot = document.getElementById('footerWhatsNew');
     if (foot) foot.addEventListener('click', open);
+    var nav = document.getElementById('navVersion');
+    if (nav) nav.addEventListener('click', open);
   })();
 </script>
 <script>

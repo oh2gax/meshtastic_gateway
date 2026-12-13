@@ -9,6 +9,10 @@ User-facing notes are in `doc/whats_new.md` (shown in the What's new window).
 ## [2026-12-13]
 
 ### Added
+- **Credits in About**: one line per service with its source and link (NOAA; FMI open data, CC BY 4.0; hamqsl.com /
+  N0NBH; OH2GAX WSPR Logger), *Map* (OpenStreetMap contributors, ODbL; CARTO) and *Web page* (Bootstrap, Bootstrap
+  Icons, Leaflet, uPlot with their licences). The `cmd fcast` reply starts `Fcast <place> (FMI):` (attribution
+  required by CC BY 4.0; at the start, so `fit_text()` never cuts it); the Services page shows the licence too.
 - **Relays: Heard via / Passes on.** Every received packet (not via MQTT, not our own) is counted in the new
   table `relays(src, relayer, day, n, n1, last_ts, last_snr)` by the node that passed it on: `relayNode` (last
   byte of the relay's node number, firmware 2.6+) matched against the nodes heard directly in the last 3 days

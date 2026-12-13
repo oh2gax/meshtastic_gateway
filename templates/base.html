@@ -167,8 +167,19 @@
               <dt class="col-sm-3">Operator</dt><dd class="col-sm-9">Otso Laakso / OH2GAX</dd>
               <dt class="col-sm-3">Radio</dt><dd class="col-sm-9">Heltec V3 / V4 Meshtastic node over WiFi (TCP) at <span class="mono">{{ host }}</span></dd>
               <dt class="col-sm-3">Software</dt><dd class="col-sm-9">Meshtastic Gateway {{ app_version }}<div class="small text-body-secondary">Python / Flask + SQLite, Meshtastic Python library</div></dd>
-              <dt class="col-sm-3">Services</dt><dd class="col-sm-9">METAR / TAF from NOAA TGFTP, solar data from hamqsl.com, WSPR propagation from the
-                <a href="https://wspr.oh2gax.org/" target="_blank" rel="noopener">OH2GAX WSPR Logger</a></dd>
+              <dt class="col-sm-3">Services</dt><dd class="col-sm-9">
+                <div><code>wx</code> / <code>taf</code>: METAR and TAF from <a href="https://tgftp.nws.noaa.gov/" target="_blank" rel="noopener">NOAA</a> (National Weather Service)</div>
+                <div><code>cmd fcast</code>: forecasts from the <a href="https://en.ilmatieteenlaitos.fi/open-data" target="_blank" rel="noopener">Finnish Meteorological Institute's open data</a>,
+                  licensed under <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a></div>
+                <div><code>cmd solar</code>: solar-terrestrial data from <a href="https://www.hamqsl.com/solar.html" target="_blank" rel="noopener">hamqsl.com</a> (N0NBH)</div>
+                <div><code>cmd wspr</code>: propagation from the <a href="https://wspr.oh2gax.org/" target="_blank" rel="noopener">OH2GAX WSPR Logger</a></div></dd>
+              <dt class="col-sm-3">Map</dt><dd class="col-sm-9">Map data &copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors (ODbL);
+                dark map tiles &copy; <a href="https://carto.com/attributions" target="_blank" rel="noopener">CARTO</a></dd>
+              <dt class="col-sm-3">Web page</dt><dd class="col-sm-9">
+                <a href="https://getbootstrap.com/" target="_blank" rel="noopener">Bootstrap</a> and
+                <a href="https://icons.getbootstrap.com/" target="_blank" rel="noopener">Bootstrap Icons</a> (MIT),
+                <a href="https://leafletjs.com/" target="_blank" rel="noopener">Leaflet</a> (BSD-2-Clause),
+                <a href="https://github.com/leeoniya/uPlot" target="_blank" rel="noopener">uPlot</a> (MIT), loaded from jsDelivr</dd>
               <dt class="col-sm-3">Source code</dt><dd class="col-sm-9"><a href="https://github.com/oh2gax/meshtastic_gateway" target="_blank" rel="noopener">github.com/oh2gax/meshtastic_gateway</a></dd>
               <dt class="col-sm-3">License</dt><dd class="col-sm-9">Copyright &copy; 2026 Otso Laakso (OH2GAX) &middot; <a href="https://www.gnu.org/licenses/gpl-3.0.html" target="_blank" rel="noopener">GNU GPL v3</a></dd>
             </dl>

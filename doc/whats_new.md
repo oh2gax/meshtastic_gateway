@@ -8,8 +8,9 @@ version shown in the navigation bar.
 
 - **Heard via, Passes on** — a node's page now tells which node passed its packets on to the gateway (*Heard via*: directly, via Koto 12×, …) and, on a relay's page, whose packets it passed on (*Passes on*). Each packet names its last relay by the last two digits of its ID; the gateway matches them to the nodes it hears directly. Packets with exactly one relay show the whole path, and these relay links are now also drawn on the map with *Links*.
 - **Version in the navigation bar** — the version (now v.13122026) is shown next to the ✨ button; clicking it opens this window too.
+- **Credits in About** — the About tab now names the source of every service, with a link: NOAA for `wx` / `taf`, the Finnish Meteorological Institute's open data (CC BY 4.0) for `cmd fcast`, hamqsl.com for `cmd solar` and the WSPR Logger for `cmd wspr`; also the map data (OpenStreetMap, CARTO) and the libraries of the web page. The `cmd fcast` reply now says where it comes from: `Fcast Vantaa (FMI): …`.
 - **Small fixes** — the details of a link line on the Map show again, also after tracks have been shown, and the pointer no longer has to hit the thin line exactly.
-- **User guide 1.27** — Heard via and Passes on, relay links on the map, and the version in the navigation bar.
+- **User guide 1.27** — Heard via and Passes on, relay links on the map, the version in the navigation bar and the credits in About.
 
 ## v.12122026 — Bigger map, node pages, links on the map, cmd ping and cmd fcast, track history, telemetry graphs
 

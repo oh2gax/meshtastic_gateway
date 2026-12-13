@@ -121,7 +121,7 @@ Section~\ref{sec:mesh} explains Meshtastic as far as needed to read the page; Se
 \node[box, right=of radio] (gw) {Gateway on the Pi\\Python + SQLite};
 \node[box, right=of gw] (br) {Your browser\\(port 8000)};
 \node[box, below=of gw, xshift=-20mm] (db) {Database: messages,\\outbox, nodes, positions};
-\node[box, below=of gw, xshift=24mm] (net) {Internet: NOAA, hamqsl.com,\\WSPR Logger};
+\node[box, below=of gw, xshift=24mm] (net) {Internet: NOAA, FMI,\\hamqsl.com, WSPR Logger};
 \draw[arr] (mesh) -- node[lbl]{LoRa\\868\,MHz} (radio);
 \draw[arr] (radio) -- node[lbl]{WiFi\\TCP} (gw);
 \draw[arr] (gw) -- node[lbl]{HTTP} (br);
@@ -395,7 +395,7 @@ Command & Reply \\
 \subsection{\texttt{cmd fcast} --- weather forecast from FMI}
 \cmd{cmd fcast Vantaa} returns the Finnish Meteorological Institute's forecast for the place, one short part per day, for example:
 \begin{center}
-\cmd{Fcast Vantaa: Sat -4..-3°C light snow 0.5mm NE 5m/s | Sun -5..-4°C light snow 0.9mm NE 5m/s | Mon -9..-6°C cloudy NE 3m/s}
+\cmd{Fcast Vantaa (FMI): Sat -4..-3°C light snow 0.5mm NE 5m/s | Sun -5..-4°C light snow 0.9mm NE 5m/s | Mon -9..-6°C cloudy NE 3m/s}
 \end{center}
 Each day gives the lowest and highest temperature, the day's weather (the most significant weather of the daytime hours, such as \emph{light snow}, \emph{rain}, \emph{thunder} or \emph{partly cloudy}), the total precipitation when there is any, and the strongest wind with its direction. The days are in Finnish time; after 18:00 the forecast starts from the next day. Any place name FMI knows works, also with a region (\cmd{cmd fcast Pori, Yyteri}); places in the Nordic countries and nearby are covered. Without a place, the forecast is for the asking node's position (or the gateway's, if the node has sent none). An unknown place gets \cmd{Fcast: place 'X' not found.} Forecasts are kept for 30~minutes, so asking again does not fetch them again. The data comes from FMI's open data service, free and without a key.
 
@@ -490,7 +490,7 @@ The sparkle button in the top bar (or the version next to it or in the footer) o
 \begin{itemize}[leftmargin=1.2em]
 \item \ui{What's new}: short notes about each version, newest first. Each version is one day of development and is named by its date, \cmd{v.15112026}. A red dot on the button means there are notes you have not opened yet; it goes away when you open the window.
 \item \ui{Guides}: the guides and documents of the gateway as PDF files, with \ui{Open} and \ui{Download}. This user guide is one of them.
-\item \ui{About}: who runs the gateway, the radio, where the service data comes from and the source code.
+\item \ui{About}: who runs the gateway, the radio, where the data of each service comes from (NOAA, the Finnish Meteorological Institute, hamqsl.com, the WSPR Logger) and its licence, the map data, the libraries of the web page and the source code.
 \end{itemize}
 
 \section{Light and dark}\label{sec:theme}

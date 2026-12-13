@@ -888,7 +888,7 @@ def _reply_fcast(query: str) -> str:
     if not lines:
         return "Fcast: forecast unavailable (no data)."
     name = label if latlon else " ".join(w[:1].upper() + w[1:] for w in label.split())
-    reply = fit_text(f"Fcast {name}: " + " | ".join(lines))
+    reply = fit_text(f"Fcast {name} (FMI): " + " | ".join(lines))     # FMI open data, CC BY 4.0
     with _FMI_CACHE_LOCK:
         _FMI_CACHE[key] = (time.time(), reply)
     return reply
@@ -978,7 +978,7 @@ SERVICES: List[Dict[str, str]] = [
      "source": "the gateway's radio", "help": "cmd ping"},
     {"name": "fcast", "label": "Forecast", "icon": "bi-cloud-sun-fill", "command": "cmd fcast <place>", "example": "cmd fcast Vantaa",
      "description": "A three-day weather forecast for a place in Finland or nearby (by name), or without a place for the asking node's own position.",
-     "source": "Finnish Meteorological Institute (FMI) open data", "help": "cmd fcast PLACE"},
+     "source": "Finnish Meteorological Institute (FMI) open data, CC BY 4.0", "help": "cmd fcast PLACE"},
 ]
 SERVICE_NAMES = [x["name"] for x in SERVICES]
 

@@ -937,7 +937,7 @@
     const s = Math.max(0, Math.floor(Date.now() / 1000 - ts));
     return s < 90 ? "just now" : s < 5400 ? Math.round(s / 60) + " min ago" : s < 129600 ? Math.round(s / 3600) + " h ago" : Math.round(s / 86400) + " d ago";
   }
-  const SRC = {direct: "heard by the gateway", trace: "traceroute", neighbor: "neighbour report"};
+  const SRC = {direct: "heard by the gateway", trace: "traceroute", neighbor: "neighbour report", relay: "relayed packet"};
   function dirText(from, to, d) {
     if (!d) return "";
     return `<div>${esc(from)} → ${esc(to)}: <b>${d.snr == null ? "?" : d.snr + " dB"}</b> <span style="color:#888">${SRC[d.source] || esc(d.source)}, ${ago(d.ts)}</span></div>`;

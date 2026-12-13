@@ -43,7 +43,7 @@
 \pagestyle{fancy}
 \fancyhf{}
 \fancyhead[L]{\small\itshape Meshtastic Gateway --- how to read and use the web page}
-\fancyhead[R]{\small\itshape User guide, version 1.26 --- December 2026}
+\fancyhead[R]{\small\itshape User guide, version 1.27 --- December 2026}
 \fancyfoot[C]{\small\thepage}
 \renewcommand{\headrulewidth}{0.3pt}
 \hypersetup{pdftitle={Meshtastic Gateway - User guide},pdfauthor={Otso Laakso, OH2GAX}}
@@ -69,7 +69,7 @@
 \begin{document}
 \thispagestyle{plain}
 \begin{center}
-{\small Meshtastic Gateway project \quad$\cdot$\quad User guide, version 1.26 \quad$\cdot$\quad 12 December 2026}\par\vspace{10pt}
+{\small Meshtastic Gateway project \quad$\cdot$\quad User guide, version 1.27 \quad$\cdot$\quad 12 December 2026}\par\vspace{10pt}
 {\LARGE\bfseries Meshtastic Gateway}\par\vspace{5pt}
 {\large\bfseries How to read and use the web page:\\ nodes, messages, the map, services and the gateway itself}\par\vspace{8pt}
 {\normalsize Otso Laakso (OH2GAX)}\par
@@ -213,8 +213,12 @@ Every node has its own page with everything the gateway knows about it. It opens
 \item \textbf{Buttons} at the top: \ui{Chat}, \ui{Send}, \ui{Traceroute} (starts one at once), \ui{Map} (zoomed to the node) and \ui{Telemetry} when the node sends telemetry.
 \item \textbf{Signal history}: the gateway measures every node it hears, in 30-minute steps --- the mean \textbf{RSSI} and \textbf{SNR} of the packets heard directly, the \textbf{fewest hops} and the number of \textbf{packets} heard. Gaps in the RSSI and SNR graphs mean the node was only heard via relays then. The graphs work as on the Telemetry tab (Section~\ref{sec:telemetry}): 24\,h to 1\,year, pointing, zooming and CSV; the node's telemetry graphs follow below them. The history is kept as long as telemetry (365~days by default).
 \item \textbf{Neighbours}: the nodes that have heard this node or that it has heard in the last 30~days, with the SNR each way and where it is known from (see \emph{Links} in Section~\ref{sec:map}).
+\item \textbf{Heard via} and \textbf{Passes on} (Figure~\ref{fig:node_relay}): which nodes passed this node's packets on to the gateway in the last 30~days, and whose packets this node passed on. See below.
 \item \textbf{Messages, Traceroutes, Service requests}: the latest direct messages with the node and its broadcasts, the latest traceroutes to it, and the commands it has sent to the gateway.
 \end{itemize}
+\lead{Heard via, Passes on.} Since firmware 2.6 every packet names the last node that relayed it --- but only by the last two hex digits of its ID (e.g.\ \texttt{04} for \texttt{!0acb0d04}). The gateway matches these digits to the nodes it has heard \emph{directly} in the last three days; when exactly one of them ends in them, that node is named. \ui{Heard via} counts the packets of this node by the node that passed them on: \ui{Directly to the gateway}, a named node, \ui{A node ending in c1} (several or none of the directly heard nodes end in these digits; point at it for the candidates) or \ui{Relay not reported} (older firmware). \ui{1 hop} counts the packets that took exactly one relay: for them the whole path is known, e.g.\ tracker $\rightarrow$ Koto $\rightarrow$ gateway. \ui{SNR} is how well the gateway heard the relay. \ui{Passes on}, on the relay's own page, is the same seen from the other side. Counting starts when this version is installed; the counts are kept for 60~days.
+\fig{node_relay.jpg}{1.0}{\emph{Heard via} on the page of \emph{Lake Base}: most of its packets come via Hill Top Router, always with a single hop; some came directly, a few over two hops with Forest Cabin as the last relay, and two via a relay whose ID ends in \texttt{c1}, which the gateway does not hear directly.}\label{fig:node_relay}
+
 \lead{A new ID after a firmware update.} From firmware 2.8 on, a node's ID is made from its key instead of its MAC address, so updating a device gives it a new ID and the mesh sees it as a new node. The gateway keeps everything per ID, so the history from before the update stays under the old ID. When two IDs report the same MAC address and the same long or short name, the gateway takes them as one device: the page of the old ID says which ID the device uses now, with a link, and the page of the new ID lists the \ui{Earlier ID} with the time it was last heard. In Active Nodes and in the map list the old ID is marked \ui{old ID}.
 
 \section{Inbox}\label{sec:inbox}
@@ -307,7 +311,7 @@ The map shows the last known position of every node that has sent one and was he
 \item \ui{Refresh} redraws the map every 2, 5 or 10 seconds without reloading the page, so a moving node is followed.
 \end{itemize}
 
-\lead{Links: who hears whom.} Tick \ui{Links} under the list to draw a line between nodes that have heard each other within the map window. A line's colour is the best SNR between the two: \textcolor{ackY}{green} 0\,dB or better, \textcolor{ackS}{amber} between $-10$ and 0\,dB, \textcolor{red}{red} below $-10$\,dB. A solid line means both have heard each other, a dashed line only one of them; point at a line for the SNR in each direction, where it comes from and how long ago. The links come from three sources: packets the gateway hears directly (the node and the gateway), the hops of traceroutes, and \emph{neighbour reports} from nodes that have the neighbour-info module switched on.
+\lead{Links: who hears whom.} Tick \ui{Links} under the list to draw a line between nodes that have heard each other within the map window. A line's colour is the best SNR between the two: \textcolor{ackY}{green} 0\,dB or better, \textcolor{ackS}{amber} between $-10$ and 0\,dB, \textcolor{red}{red} below $-10$\,dB. A solid line means both have heard each other, a dashed line only one of them; point at a line for the SNR in each direction, where it comes from and how long ago. The links come from four sources: packets the gateway hears directly (the node and the gateway), \emph{relayed packets} (the relay and the gateway, and for a packet with a single hop also the sender and the relay --- a grey line, as its SNR is not known; see \emph{Heard via} in Section~\ref{sec:node}), the hops of traceroutes, and \emph{neighbour reports} from nodes that have the neighbour-info module switched on.
 
 \fig{map_links.jpg}{1.0}{Links within the last day: the gateway's direct neighbours in green, a route over the Hill Top Router to the Forest Cabin in amber, and a one-way neighbour report (dashed).}
 

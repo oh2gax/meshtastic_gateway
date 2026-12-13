@@ -402,6 +402,21 @@ def build_demo(g) -> None:
                             ("!5e10a004", "!5e10a007", 1.5, 100), ("!5e10a005", "!5e10a001", 4.75, 60),
                             ("!5e10a002", "!5e10a004", -2.0, 70), ("!5e10a004", "!5e10a002", -3.5, 70)]:
         g.link_upsert(conn, a, b, snr, ago(mins), "neighbor")
+    # Relays: which node passed the packets on to the gateway (node page "Heard via" / "Passes on")
+    day = g.utc_ts() // 86400
+    with g.DB_LOCK:
+        for src, relayer, n, n1, mins, snr in [
+                ("!5e10a004", "!5e10a002", 212, 212, 12, 5.5),     # Lake Base mostly via Hill Top
+                ("!5e10a004", "=", 37, 0, 300, None),              # ... directly in the mornings
+                ("!5e10a004", "!5e10a003", 9, 0, 200, -7.25),      # ... sometimes over two hops
+                ("!5e10a004", "?c1", 2, 2, 900, 1.5),              # ... a relay that cannot be named
+                ("!5e10a007", "!5e10a002", 25, 25, 40, 6.0),       # Hill Top also passes on Bike Tracker
+                ("!5e10a006", "!5e10a002", 14, 3, 90, 4.0)]:
+            conn.execute("""INSERT OR REPLACE INTO relays(src, relayer, day, n, n1, last_ts, last_snr)
+                            VALUES (?, ?, ?, ?, ?, ?, ?)""", (src, relayer, day, n, n1, ago(mins), snr))
+        conn.commit()
+    g.link_upsert(conn, "!5e10a002", GW, 5.5, ago(12), "relay")
+    g.link_upsert(conn, "!5e10a004", "!5e10a002", None, ago(12), "relay")
     g.set_setting(conn, g.TRACEROUTE_HOPS_KEY, "4")
     g.set_setting(conn, "svc_taf_enabled", "0")          # one service switched off
     g.set_setting(conn, g.METAR_ENABLED_KEY, "1")
@@ -599,6 +614,12 @@ async def shoot(chrome: str | None, assets: str | None) -> None:
         await pg.wait_for_timeout(2200)
         bottom = await pg.evaluate("document.querySelectorAll('#tmCharts > div')[3].getBoundingClientRect().bottom")
         await snap(pg, "node", clip={"x": 0, "y": 64, "width": 1440, "height": bottom + 20 - 64})
+        # ... and its "Heard via" / "Passes on" cards (page coordinates, from a full-page shot)
+        r = await pg.evaluate("""(() => { const c = [...document.querySelectorAll('.card-title-sm')].find(e => e.textContent.startsWith('Heard via'));
+                                          const b = c.closest('.row').getBoundingClientRect(); return [b.top + scrollY, b.height]; })()""")
+        await pg.screenshot(path=os.path.join(IMG, "node_relay.jpg"), full_page=True, type="jpeg", quality=88,
+                            clip={"x": 0, "y": r[0] - 10, "width": 1440, "height": r[1] + 20})
+        print("   node_relay")
         await pg.set_viewport_size({"width": 1440, "height": 900})
 
         # route of traceroute 4 on the map

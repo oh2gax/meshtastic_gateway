@@ -1210,6 +1210,18 @@ def init_db(conn: sqlite3.Connection) -> None:
         )""")
         cur.execute("CREATE INDEX IF NOT EXISTS idx_links_ts ON links(ts)")
 
+        # Who passed a node's packets on to the gateway, per day: relayer is a
+        # node ID, "=" (heard directly), "?xx" (relay byte xx, not one known
+        # node) or "?" (hops > 0 but no relay byte reported).
+        cur.execute("""
+        CREATE TABLE IF NOT EXISTS relays (
+            src TEXT NOT NULL, relayer TEXT NOT NULL, day INTEGER NOT NULL,
+            n INTEGER NOT NULL DEFAULT 0, n1 INTEGER NOT NULL DEFAULT 0,
+            last_ts INTEGER, last_snr REAL,
+            PRIMARY KEY (src, relayer, day)
+        ) WITHOUT ROWID""")
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_relays_relayer ON relays(relayer, day)")
+
         # migrate channel_name onto messages/outbox for older DBs
         for tbl in ("messages", "outbox"):
             if not _col_exists(cur, tbl, "channel_name"):
@@ -3161,6 +3173,10 @@ def _retention_loop() -> None:
                 print(f"[MESSAGES] removed old rows: {r}")
         except Exception as e:
             print(f"[MESSAGES] prune error: {e}")
+        try:
+            relays_prune(DB_CONN)
+        except Exception as e:
+            print(f"[RELAYS] prune error: {e}")
         time.sleep(RETENTION_INTERVAL_SEC)
 
 
@@ -3316,6 +3332,133 @@ def links_list(conn: sqlite3.Connection, since: int, node_id: Optional[str] = No
         if p[d] is None or ts > p[d]["ts"]:
             p[d] = {"snr": snr, "ts": ts, "source": source}
     return list(pairs.values())
+
+
+# -------------------------
+# Relays: since firmware 2.6 every packet carries the last byte of the node
+# number of the node that relayed it to us ("relayNode"). Matched against the
+# nodes the gateway hears directly, it usually tells which node passed a
+# packet on; with exactly one relay (hops == 1) the whole path is known.
+# -------------------------
+RELAY_DIRECT_WINDOW = 3 * 86400      # candidates: nodes heard directly in this time
+RELAY_KEEP_DAYS = 60
+RELAY_SHOW_DAYS = 30
+_RELAY_CAND: Dict[str, Any] = {"at": 0.0, "map": {}}
+
+
+def _last_byte(node_id: str) -> Optional[int]:
+    try:
+        return int(node_id[1:], 16) & 0xFF if node_id and node_id.startswith("!") else None
+    except ValueError:
+        return None
+
+
+def relay_candidates(conn: sqlite3.Connection, byte: int, exclude: Tuple[Optional[str], ...] = ()) -> List[str]:
+    """Nodes heard directly by the gateway lately whose node number ends in `byte`."""
+    now = time.time()
+    if now - _RELAY_CAND["at"] > 60:
+        with DB_LOCK:
+            rows = conn.execute("SELECT node_id FROM nodes WHERE direct_ts >= ?",
+                                (utc_ts() - RELAY_DIRECT_WINDOW,)).fetchall()
+        m: Dict[int, List[str]] = {}
+        for (nid,) in rows:
+            b = _last_byte(nid)
+            if b is not None:
+                m.setdefault(b, []).append(nid)
+        _RELAY_CAND.update(at=now, map=m)
+    return [x for x in _RELAY_CAND["map"].get(int(byte) & 0xFF, []) if x not in exclude]
+
+
+def relay_note(conn: sqlite3.Connection, src: str, hops: Optional[int], relay_byte: Any,
+               snr: Any, ts: int, my_id: Optional[str]) -> Optional[str]:
+    """Count one packet of `src` by the node that passed it on; returns that node's
+    ID when it is known. Also records the links it proves (map, source 'relay')."""
+    if not src or hops is None or src == my_id:
+        return None
+    if hops == 0:
+        relayer = "="
+    else:
+        try:
+            b = int(relay_byte) & 0xFF if relay_byte is not None else 0
+        except (TypeError, ValueError):
+            b = 0
+        if not b:
+            relayer = "?"
+        else:
+            cands = relay_candidates(conn, b, (src, my_id))
+            relayer = cands[0] if len(cands) == 1 else f"?{b:02x}"
+    try:
+        snr_v = float(snr) if snr is not None and relayer != "=" else None
+    except (TypeError, ValueError):
+        snr_v = None
+    with DB_LOCK:
+        conn.execute("""
+        INSERT INTO relays(src, relayer, day, n, n1, last_ts, last_snr) VALUES (?, ?, ?, 1, ?, ?, ?)
+        ON CONFLICT(src, relayer, day) DO UPDATE SET n = n + 1, n1 = n1 + excluded.n1,
+            last_ts = MAX(COALESCE(last_ts, 0), excluded.last_ts),
+            last_snr = COALESCE(excluded.last_snr, last_snr)
+        """, (src, relayer, int(ts) // 86400, 1 if hops == 1 else 0, int(ts), snr_v))
+        conn.commit()
+    if relayer.startswith("!") and my_id:
+        now_f = time.time()
+        key = "relay:" + relayer
+        if now_f - _LINK_LAST.get(key, 0) >= LINK_DIRECT_MIN_INTERVAL:
+            _LINK_LAST[key] = now_f
+            link_upsert(conn, relayer, my_id, snr, ts, "relay")       # the gateway heard the relay
+        if hops == 1:
+            key = f"relay:{src}>{relayer}"
+            if now_f - _LINK_LAST.get(key, 0) >= LINK_DIRECT_MIN_INTERVAL:
+                _LINK_LAST[key] = now_f
+                link_upsert(conn, src, relayer, None, ts, "relay")    # the relay heard the source
+        return relayer
+    return None
+
+
+def _relay_label(conn: sqlite3.Connection, relayer: str, exclude: Tuple[Optional[str], ...]) -> Dict[str, Any]:
+    if relayer == "=":
+        return {"kind": "direct", "name": "Directly to the gateway", "id": None}
+    if relayer == "?":
+        return {"kind": "unknown", "name": "Relay not reported", "id": None,
+                "title": "The packet came over hops but did not say which node relayed it (older firmware)"}
+    if relayer.startswith("?"):
+        cands = relay_candidates(conn, int(relayer[1:], 16), exclude)
+        names = [_node_brief(conn, c)["name"] for c in cands]
+        return {"kind": "unclear", "name": f"A node ending in {relayer[1:]}", "id": None,
+                "title": ("Could be " + " or ".join(names)) if names else
+                         "No node ending in these digits was heard directly by the gateway lately"}
+    return {"kind": "node", "id": relayer, **_node_brief(conn, relayer)}
+
+
+def relays_via(conn: sqlite3.Connection, src: str, my_id: Optional[str], days: int = RELAY_SHOW_DAYS) -> List[Dict[str, Any]]:
+    """How the packets of `src` reached the gateway (last `days` days), most first."""
+    since = utc_ts() // 86400 - days + 1
+    with DB_LOCK:
+        rows = conn.execute("""SELECT relayer, SUM(n), SUM(n1), MAX(last_ts),
+                                      (SELECT r2.last_snr FROM relays r2 WHERE r2.src = r.src AND r2.relayer = r.relayer
+                                         AND r2.last_snr IS NOT NULL ORDER BY r2.day DESC LIMIT 1)
+                               FROM relays r WHERE src = ? AND day >= ? GROUP BY relayer
+                               ORDER BY SUM(n) DESC""", (src, since)).fetchall()
+    out = []
+    for relayer, n, n1, last, snr in rows:
+        out.append({"relayer": _relay_label(conn, relayer, (src, my_id)), "n": n, "n1": n1, "last_ts": last, "snr": snr})
+    return out
+
+
+def relays_for(conn: sqlite3.Connection, relayer: str, days: int = RELAY_SHOW_DAYS) -> List[Dict[str, Any]]:
+    """Whose packets `relayer` passed on to the gateway (last `days` days)."""
+    since = utc_ts() // 86400 - days + 1
+    with DB_LOCK:
+        rows = conn.execute("""SELECT src, SUM(n), SUM(n1), MAX(last_ts) FROM relays
+                               WHERE relayer = ? AND day >= ? GROUP BY src ORDER BY SUM(n) DESC""",
+                            (relayer, since)).fetchall()
+    return [{"src": {"id": s, **_node_brief(conn, s)}, "n": n, "n1": n1, "last_ts": last} for s, n, n1, last in rows]
+
+
+def relays_prune(conn: sqlite3.Connection) -> int:
+    with DB_LOCK:
+        cur = conn.execute("DELETE FROM relays WHERE day < ?", (utc_ts() // 86400 - RELAY_KEEP_DAYS,))
+        conn.commit()
+        return cur.rowcount or 0
 
 
 def links_backfill_traceroutes(conn: sqlite3.Connection, my_id: Optional[str]) -> int:
@@ -3828,6 +3971,12 @@ class Gateway:
                             link_upsert(self.db, from_id, self.my_id, rx_snr, rx_time, "direct")
                         except Exception as e:
                             print(f"[GW] link error: {e}")
+                # Which node passed it on (node page "Heard via", map links)
+                if not packet.get("viaMqtt"):
+                    try:
+                        relay_note(self.db, from_id, hops_v, packet.get("relayNode"), rx_snr, rx_time, self.my_id)
+                    except Exception as e:
+                        print(f"[GW] relay note error: {e}")
 
             if pos:
                 # The fix time from the node; the receive time when it has none or
@@ -4930,7 +5079,14 @@ def node_view(node_id: str):
         id_links = node_id_links(DB_CONN).get(node_id) or {"newer": [], "older": []}
     except Exception:
         id_links = {"newer": [], "older": []}
+    try:
+        via = relays_via(DB_CONN, node_id, my_id) if node_id != my_id else []
+        passed = relays_for(DB_CONN, node_id) if node_id != my_id else []
+    except Exception as e:
+        print(f"[RELAYS] node page: {e}")
+        via, passed = [], []
     return render_template("node.html", host=HOST, extra_head="", n=node, node_id=node_id, id_links=id_links,
+                           relay_via=via, relay_for=passed, relay_days=RELAY_SHOW_DAYS,
                            name=node_display(node.get("long_name"), node.get("short_name"), node_id),
                            my_id=my_id, distance_km=dist, role=role, counts=counts, bcasts=bcasts, svc=svc,
                            dms=dms, traces=traces, neigh=neigh, has_telem=has_telem, hop_default=hop_default,

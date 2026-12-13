@@ -110,6 +110,63 @@
   </div>
 </div>
 
+{% if node_id != my_id %}
+<div class="row g-3 mb-3">
+  <div class="col-xl-6">
+    <div class="card h-100"><div class="card-body">
+      <div class="card-title-sm" title="Which node passed this node's packets on to the gateway">Heard via <span class="text-lowercase fw-normal">(last {{ relay_days }} days)</span></div>
+      {% if relay_via %}
+      <div class="table-responsive">
+      <table class="table table-sm align-middle mb-0 small">
+        <thead><tr><th>Passed on by</th><th class="text-end" title="Packets">Packets</th><th class="text-end" title="Packets with exactly one relay: the whole path is known">1 hop</th><th class="ps-3" title="How well the gateway heard the relay">SNR</th><th>Last</th></tr></thead>
+        <tbody>
+        {% for x in relay_via %}
+          <tr>
+            <td>{% if x.relayer.id %}<a href="{{ url_for('node_view', node_id=x.relayer.id) }}">{{ x.relayer.name }}</a>
+                {% elif x.relayer.kind == 'direct' %}<i class="bi bi-broadcast-pin"></i> {{ x.relayer.name }}
+                {% else %}<span class="dim" title="{{ x.relayer.title }}">{{ x.relayer.name }}</span>{% endif %}</td>
+            <td class="mono text-end">{{ x.n }}</td>
+            <td class="mono text-end">{% if x.relayer.kind != 'direct' %}{{ x.n1 }}{% else %}<span class="dim">—</span>{% endif %}</td>
+            <td class="mono ps-3">{% if x.snr is not none %}{{ '%.1f'|format(x.snr) }} dB{% else %}<span class="dim">—</span>{% endif %}</td>
+            <td class="mono text-nowrap">{{ ui.ts(x.last_ts, iso_utc(x.last_ts)) }}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      </div>
+      <div class="form-text">Each packet names the last node that relayed it by the last two digits of its ID; the gateway matches them to the nodes it hears directly. <i>A node ending in …</i>: more than one, or none, of those nodes ends in these digits.</div>
+      {% else %}
+        <div class="small text-body-secondary">Nothing counted yet. Every packet the gateway receives from this node is counted here by the node that passed it on.</div>
+      {% endif %}
+    </div></div>
+  </div>
+  <div class="col-xl-6">
+    <div class="card h-100"><div class="card-body">
+      <div class="card-title-sm" title="Whose packets this node passed on to the gateway">Passes on <span class="text-lowercase fw-normal">(last {{ relay_days }} days)</span></div>
+      {% if relay_for %}
+      <div class="table-responsive">
+      <table class="table table-sm align-middle mb-0 small">
+        <thead><tr><th>Packets from</th><th class="text-end">Packets</th><th class="text-end" title="Packets with exactly one relay: this node heard the sender directly">1 hop</th><th>Last</th></tr></thead>
+        <tbody>
+        {% for x in relay_for %}
+          <tr>
+            <td><a href="{{ url_for('node_view', node_id=x.src.id) }}">{{ x.src.name }}</a></td>
+            <td class="mono text-end">{{ x.n }}</td>
+            <td class="mono text-end">{{ x.n1 }}</td>
+            <td class="mono text-nowrap">{{ ui.ts(x.last_ts, iso_utc(x.last_ts)) }}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      </div>
+      {% else %}
+        <div class="small text-body-secondary">This node has not passed on any packets to the gateway{% if relay_via %} in this time{% endif %}, or it could not be told apart from another node ending in the same digits.</div>
+      {% endif %}
+    </div></div>
+  </div>
+</div>
+{% endif %}
+
 <div class="row g-3 mb-3">
   <div class="col-xl-6">
     <div class="card h-100"><div class="card-body">
@@ -131,7 +188,7 @@
         </tbody>
       </table>
       </div>
-      <div class="form-text">From direct reception by the gateway, traceroutes and neighbour reports. SNR in dB: above 0 good, below −10 weak.</div>
+      <div class="form-text">From direct reception by the gateway, relayed packets, traceroutes and neighbour reports. SNR in dB: above 0 good, below −10 weak.</div>
       {% else %}
         <div class="small text-body-secondary">No links known yet. They come from packets the gateway hears directly, from traceroutes and from neighbour reports.</div>
       {% endif %}

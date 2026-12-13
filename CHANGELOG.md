@@ -9,6 +9,13 @@ User-facing notes are in `doc/whats_new.md` (shown in the What's new window).
 ## [2026-12-12]
 
 ### Added (late afternoon)
+- **Relays: Heard via / Passes on.** Every received packet (not via MQTT, not our own) is counted in the new
+  table `relays(src, relayer, day, n, n1, last_ts, last_snr)` by the node that passed it on: `relayNode` (last
+  byte of the relay's node number, firmware 2.6+) matched against the nodes heard directly in the last 3 days
+  (`relay_candidates()`, cached 60 s): a node ID when exactly one matches, `?xx` when several or none, `?` when
+  hops > 0 but no byte, `=` when heard directly. `relay_note()` also records links (source `relay`): relay →
+  gateway with the packet's SNR, and for hops == 1 sender → relay (SNR unknown). Node page: *Heard via*
+  (`relays_via()`) and *Passes on* (`relays_for()`), last 30 days; rows older than 60 days are removed hourly.
 - **Traceroute history in pages.** `?n=` 10 / 20 / 50 / 100 per page (default 20, kept in the cookie
   `mg_tr_per_page`; an invalid value falls back to the saved one) and `?page=` (clamped); `tr_list(limit, offset)`,
   `tr_count()`, `page_links()` (first, last, ±2 around the current page, gaps as …). The selected traceroute

@@ -35,6 +35,10 @@ User-facing notes are in `doc/whats_new.md` (shown in the What's new window).
   of 1400 bytes or more with gzip (level 1) when the browser accepts it; files (`static/`, the guide PDF) and
   everything but status 200 are left alone. The month above: page 42 kB, refresh 26 kB, about 2 ms more work;
   `/map/data` 59 -> 14 kB, Traceroute (100 rows) 96 -> 21 kB.
+- **README screenshots.** The picture at the top (from September) is replaced and a *Screenshots* section added.
+  Both use the guide figures in `doc/src/guide_img/`, so they are renewed with every guide build;
+  `Main_Screen_1.png` is no longer used. The pointer to the removed `Meshtastic_Gateway.pdf` now leads to the
+  user guide.
 - **Headings.** The `window=...` chips are removed from Active Nodes and the Map (the buttons show the window);
   the count chips read *59 nodes* instead of `count=59` / `markers=59`. Send: the note under the node list
   reads *The list has the nodes heard within 2h*.

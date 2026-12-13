@@ -3,7 +3,7 @@
 Web-based Meshtastic messaging, mapping & debugging application.
 
 <p align="left">
-  <img src="Main_Screen_1.png" alt="Meshtastic Gateway main screen" width="700">
+  <img src="doc/src/guide_img/map.jpg" alt="Meshtastic Gateway: the Map page with nodes, a track and a node's details" width="820">
 </p>
 
 
@@ -12,6 +12,26 @@ Web-based Meshtastic messaging, mapping & debugging application.
 This project runs on a Raspberry Pi (or any Linux host) and connects to a Meshtastic node over WiFi (TCP) using the Meshtastic Python library. It has been developed and tested with **Heltec V3 and Heltec V4** devices; other Meshtastic-supported hardware may work but hasn't been verified. It stores messages and node information in SQLite, and provides a lightweight Flask web UI for viewing and sending messages, monitoring active nodes, viewing positions on a map, and inspecting raw packets.
 
 It also includes a small set of opt-in **Services** that can reply automatically to direct messages — for example, replying with the latest METAR or TAF when a node sends a private message like `wx EFHK` / `taf EFHK`, or with a compact solar-propagation summary on `cmd solar`.
+
+
+## Screenshots
+
+<table>
+  <tr>
+    <td width="50%" valign="top"><a href="doc/src/guide_img/nodes.jpg"><img src="doc/src/guide_img/nodes.jpg" alt="Active Nodes: who has been heard, signal, hops and distance"></a><br><sub>Active Nodes: who has been heard, signal, hops and distance</sub></td>
+    <td width="50%" valign="top"><a href="doc/src/guide_img/node.jpg"><img src="doc/src/guide_img/node.jpg" alt="A node's page: details, signal history and telemetry"></a><br><sub>A node's page: details, signal history and telemetry</sub></td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top"><a href="doc/src/guide_img/map_links.jpg"><img src="doc/src/guide_img/map_links.jpg" alt="Map with links: who hears whom, coloured by SNR"></a><br><sub>Map with links: who hears whom, coloured by SNR</sub></td>
+    <td width="50%" valign="top"><a href="doc/src/guide_img/traceroute.jpg"><img src="doc/src/guide_img/traceroute.jpg" alt="Traceroute: the path in both directions, with history"></a><br><sub>Traceroute: the path in both directions, with history</sub></td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top"><a href="doc/src/guide_img/dark_chat.jpg"><img src="doc/src/guide_img/dark_chat.jpg" alt="Chat with one node, dark theme"></a><br><sub>Chat with one node, dark theme</sub></td>
+    <td width="50%" valign="top"><a href="doc/src/guide_img/inbox.jpg"><img src="doc/src/guide_img/inbox.jpg" alt="Inbox with unread messages"></a><br><sub>Inbox with unread messages</sub></td>
+  </tr>
+</table>
+
+The pictures are the figures of the [user guide](doc/Meshtastic_Gateway_User_Guide.pdf). They are made from an invented demo database and renewed whenever the guide is rebuilt, so they follow the program.
 
 
 ## What it does
@@ -71,7 +91,7 @@ The optional **auto-refresh** (`Off` / `10s` / `30s` / `60s`) on Active Nodes, O
 
 All timestamps are stored in **UTC** and shown in UTC by default. The **UTC / Local** switch in the top bar (on a phone: *Time* in the ☰ menu) shows them in the local time of the computer or phone you are viewing on instead; pointing at a time shows it in the other zone, and the footer tells which one is in use. The choice is remembered per browser.
 
-See `Meshtastic_Gateway.pdf` for a UI overview and screenshots.
+See the [user guide](doc/Meshtastic_Gateway_User_Guide.pdf) for every page explained with screenshots.
 
 
 ## Documentation

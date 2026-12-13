@@ -270,8 +270,14 @@
   );
 
   // Links sit below the node circles.
+  // Drawing order, bottom to top: tracks and routes (the overlay pane, 400),
+  // links (410), node circles (420). The track time dots are on a canvas,
+  // which takes the mouse over the whole map; with the links above it, a link
+  // can still be pointed at, and the circles on top stay clickable.
   map.createPane("linksPane");
-  map.getPane("linksPane").style.zIndex = 390;
+  map.getPane("linksPane").style.zIndex = 410;
+  map.createPane("nodesPane");
+  map.getPane("nodesPane").style.zIndex = 420;
   const linkLayer = L.layerGroup().addTo(map);
   const stackLayer = L.layerGroup().addTo(map);   // lines from moved circles to their shared point
   const markerLayer = L.layerGroup().addTo(map);
@@ -618,6 +624,7 @@
       let m = markers.get(n.node_id);
       if (!m) {
         m = L.circleMarker(markerPos(n), {
+          pane: "nodesPane",
           radius: 8,
           fillColor: fill,
           color: stroke,
@@ -948,10 +955,17 @@
       const snrs = [l.ab, l.ba].filter(Boolean).map(d => d.snr).filter(v => v != null);
       const best = snrs.length ? Math.max(...snrs) : null;
       const both = l.ab && l.ba;
-      L.polyline([l.a_pos, l.b_pos], {pane: "linksPane", color: snrColor(best), weight: both ? 3 : 2,
-                                       opacity: 0.8, dashArray: both ? null : "6 6"})
+      const w = both ? 3 : 2;
+      const line = L.polyline([l.a_pos, l.b_pos], {pane: "linksPane", color: snrColor(best), weight: w,
+                                       opacity: 0.8, dashArray: both ? null : "6 6", interactive: false})
+        .addTo(linkLayer);
+      // An invisible band about 14 px wide along the line takes the pointer,
+      // so the details show without hitting the thin line exactly.
+      L.polyline([l.a_pos, l.b_pos], {pane: "linksPane", color: "#000", weight: 14, opacity: 0})
         .bindTooltip(`<div><b>${esc(l.a_short)} ↔ ${esc(l.b_short)}</b></div>` +
                      dirText(l.a_short, l.b_short, l.ab) + dirText(l.b_short, l.a_short, l.ba), {sticky: true})
+        .on("mouseover", () => line.setStyle({weight: w + 2, opacity: 1}))
+        .on("mouseout", () => line.setStyle({weight: w, opacity: 0.8}))
         .addTo(linkLayer);
     }
     document.getElementById("linkCount").textContent = `· ${(data.links || []).length} link${(data.links || []).length === 1 ? "" : "s"}`;

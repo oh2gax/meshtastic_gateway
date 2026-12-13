@@ -94,6 +94,10 @@ User-facing notes are in `doc/whats_new.md` (shown in the What's new window).
   routes, and the template uses `MAP_WINDOW = {{ window|tojson }}` with `encodeURIComponent`.
 
 ### Fixed
+- Map: link lines gave no details once a track had been shown: the canvas of the track time dots (overlay pane,
+  400) covered the links pane (390) and took the pointer over the whole map. New order: tracks 400, links 410,
+  node circles in their own pane 420 (so they stay clickable). Each link also gets an invisible 14 px band that
+  carries the tooltip (the visible line thickens while pointed at), so it no longer has to be hit exactly.
 - Map: the details box of a node blinked at every refresh (2–10 s): all markers were removed and added again,
   which closed the popup before it was reopened. Markers are now updated in place (removed only when the node
   leaves the list, added only when new), the popup text is replaced only when it changed (`setPopupContent`),

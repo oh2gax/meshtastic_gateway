@@ -3,8 +3,7 @@
 {% block body %}
 <div class="page-head">
   <h5><i class="bi bi-diagram-3"></i> Active nodes
-    <span class="chip mono">window={{ window }}</span>
-    <span class="chip mono" data-mg-live="count">count={{ rows|length }}</span>
+    <span class="chip" data-mg-live="count" title="Nodes heard within the chosen time">{{ rows|length }} node{{ '' if rows|length == 1 else 's' }}</span>
   </h5>
   <div class="toolbar">
     <span class="small text-body-secondary" id="nodesSearchInfo"></span>
@@ -43,75 +42,7 @@
       <th></th>
     </tr></thead>
     <tbody data-mg-live="nodes">
-    {% for r in rows %}
-      {%- set relayed = r['last_hops'] is not none and r['last_hops'] > 0 -%}
-      {%- set use_direct = relayed and r['direct_ts'] is not none -%}
-      {%- set sig_kind = ('lastdirect' if use_direct else 'relay') if relayed else 'direct' -%}
-      {%- set sig_rssi = r['direct_rssi'] if use_direct else r['last_rssi'] -%}
-      {%- set sig_snr = r['direct_snr'] if use_direct else r['last_snr'] -%}
-      <tr data-seen="{{ r['last_seen_ts'] or '' }}" data-age="{{ -r['last_seen_ts'] if r['last_seen_ts'] else '' }}"
-          data-q="{{ [r['long_name'] or '', r['short_name'] or '', r['node_id'], r['hw_model'] or '']|join(' ')|lower }}"
-          data-href="{{ url_for('node_view', node_id=r['node_id']) }}"
-          data-name="{{ node_display(r['long_name'], r['short_name'], '')|lower }}"
-          data-rssi="{{ sig_rssi if sig_rssi is not none else '' }}" data-rssi-grp="{{ 1 if sig_kind == 'relay' else 0 }}"
-          data-snr="{{ sig_snr if sig_snr is not none else '' }}" data-snr-grp="{{ 1 if sig_kind == 'relay' else 0 }}"
-          data-hops="{{ r['last_hops'] if r['last_hops'] is not none else '' }}"
-          data-dist="{{ r['distance_km'] if r['distance_km'] is not none else '' }}">
-        <td class="mono small text-nowrap">{{ ui.ts(r["last_seen_ts"], r["last_seen_iso"]) }}</td>
-        <td class="mono small text-nowrap node-age" data-ts="{{ r['last_seen_ts'] or '' }}"></td>
-        <td class="node-id">{{ r["node_id"] }}</td>
-        <td class="fw-medium"><a class="node-link" href="{{ url_for('node_view', node_id=r['node_id']) }}" title="Node page: details, signal history, neighbours">{{ node_display(r["long_name"], r["short_name"], r["node_id"]) }}</a>{% if newer_ids.get(r['node_id']) %}
-          <a class="chip chip-oldid" href="{{ url_for('node_view', node_id=newer_ids[r['node_id']]) }}" title="Earlier ID of this device: it now uses {{ newer_ids[r['node_id']] }} (e.g. after a firmware update)">old ID</a>{% endif %}</td>
-        <td class="mono small dim">{{ r["hw_model"] or "" }}</td>
-        {{ ui.sig_cell(sig_rssi, sig_kind, r['direct_ts']) }}
-        {{ ui.sig_cell(sig_snr, sig_kind, r['direct_ts'], icon=true) }}
-        <td class="mono">
-          {% if r["last_lat"] is not none and r["last_lon"] is not none %}<span class="text-success">Y</span>{% else %}<span class="dim">—</span>{% endif %}
-        </td>
-        <td class="mono">
-          {% if r["last_hops"] is not none %}{{ r["last_hops"] }}{% else %}<span class="dim">—</span>{% endif %}
-        </td>
-        <td class="mono small text-end text-nowrap">
-          {% if r["node_id"] == my_id %}<span class="dim" title="This gateway">gateway</span>
-          {% elif r["distance_km"] is not none %}{{ '%.1f'|format(r["distance_km"]) }} km
-          {% else %}<span class="dim">—</span>{% endif %}
-        </td>
-        <td>
-          <div class="row-actions">
-            {% if r["node_id"] != my_id %}
-            <form method="post" action="{{ url_for('traceroute_start') }}" class="m-0 btn-group">
-              <input type="hidden" name="target" value="{{ r['node_id'] }}">
-              <button class="btn btn-sm btn-outline-success" type="submit" name="hops" value="{{ hop_default }}"
-                      title="Traceroute now (hop limit {{ hop_default }})"><i class="bi bi-signpost-split"></i></button>
-              <button type="button" class="btn btn-sm btn-outline-success dropdown-toggle dropdown-toggle-split"
-                      data-bs-toggle="dropdown" data-bs-popper-config='{"strategy":"fixed"}' aria-expanded="false"
-                      title="Traceroute with another hop limit"></button>
-              <ul class="dropdown-menu dropdown-menu-end">
-                <li><h6 class="dropdown-header">Traceroute, hop limit</h6></li>
-                {% for h in range(1, 8) %}
-                  <li><button class="dropdown-item" type="submit" name="hops" value="{{ h }}">{{ h }}{% if h == hop_default %} <span class="text-body-secondary">(last used)</span>{% endif %}</button></li>
-                {% endfor %}
-              </ul>
-            </form>
-            {% endif %}
-            {% if r["last_lat"] is not none and r["last_lon"] is not none %}
-              <a class="btn btn-sm btn-outline-primary" href="{{ url_for('map_view', focus=r['node_id'], window=window) }}" title="Show on the map"><i class="bi bi-geo-alt"></i></a>
-            {% else %}
-              <span class="btn btn-sm btn-outline-secondary disabled" title="No position known" aria-disabled="true"><i class="bi bi-geo-alt"></i></span>
-            {% endif %}
-            {% if r["node_id"] in telem_ids %}
-              <a class="btn btn-sm btn-outline-primary" href="{{ url_for('debug_view', tab='telemetry', node=r['node_id']) }}" title="Telemetry graphs (battery, sensors)"><i class="bi bi-graph-up"></i></a>
-            {% else %}
-              <span class="btn btn-sm btn-outline-secondary disabled" title="No telemetry received" aria-disabled="true"><i class="bi bi-graph-up"></i></span>
-            {% endif %}
-            <a class="btn btn-sm btn-outline-primary" href="{{ url_for('chat_with', node_id=r['node_id']) }}" title="Chat"><i class="bi bi-chat-dots"></i></a>
-            <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('send_form', to_id=r['node_id']) }}" title="Send"><i class="bi bi-pencil-square"></i></a>
-          </div>
-        </td>
-      </tr>
-    {% else %}
-      <tr><td colspan="11" class="empty-state"><i class="bi bi-diagram-3"></i>No nodes heard in this window.</td></tr>
-    {% endfor %}
+{% include "_nodes_rows.html" %}
     </tbody>
   </table>
   </div>
@@ -126,11 +57,20 @@
     var tbody = table.tBodies[0];
     var heads = table.querySelectorAll('th.sortable');
     var KEY = 'mg-nodes-sort';
+    // The rows carry only what cannot be read from their cells (to keep them small).
     function value(tr, key, type) {
-      var v = tr.getAttribute('data-' + key);
+      if (key === 'name') {                       // nameless nodes (shown by their ID) go last
+        var a = tr.querySelector('a.node-link');
+        var name = a ? a.textContent.trim().toLowerCase() : '';
+        return (!name || name === tr.cells[2].textContent.trim().toLowerCase()) ? null : name;
+      }
+      var v = tr.getAttribute('data-' + (key === 'age' ? 'seen' : key));
       if (v === null || v === '') return null;
+      if (key === 'age') return -parseFloat(v);   // most recent first when ascending
       return type === 'num' ? parseFloat(v) : v;
     }
+    // Signals heard only via a relay sort after the direct ones.
+    function group(tr, key) { return (key === 'rssi' || key === 'snr') && tr.hasAttribute('data-grp') ? 1 : 0; }
     // Sort the rows of body (this table's, or a fresh one from the soft refresh).
     function sortRows(body, key, dir) {
       var th = table.querySelector('th.sortable[data-key="' + key + '"]');
@@ -138,8 +78,7 @@
       var type = th.getAttribute('data-type');
       var rows = Array.prototype.slice.call(body.rows).filter(function (r) { return r.hasAttribute('data-seen'); });
       rows.sort(function (a, b) {
-        var ga = parseInt(a.getAttribute('data-' + key + '-grp') || '0', 10);
-        var gb = parseInt(b.getAttribute('data-' + key + '-grp') || '0', 10);
+        var ga = group(a, key), gb = group(b, key);
         if (ga !== gb) return ga - gb;          // direct signals first
         var x = value(a, key, type), y = value(b, key, type);
         if (x === null && y === null) return 0;
@@ -203,7 +142,7 @@
       var rows = Array.prototype.filter.call(body.rows, function (r) { return r.hasAttribute('data-seen'); });
       var shown = 0;
       rows.forEach(function (r) {
-        var q = r.getAttribute('data-q') || '';
+        var q = (r.cells[2].textContent + ' ' + r.cells[3].textContent + ' ' + r.cells[4].textContent).toLowerCase();
         var ok = t.every(function (w) { return q.indexOf(w) !== -1; });
         r.hidden = !ok;
         if (ok) shown++;
@@ -239,7 +178,8 @@
       else if (ev.key === 'Enter') {
         ev.preventDefault();
         var first = Array.prototype.find.call(table.tBodies[0].rows, function (r) { return r.hasAttribute('data-seen') && !r.hidden; });
-        if (first && terms().length) location.href = first.getAttribute('data-href');
+        var link = first && first.querySelector('a.node-link');
+        if (link && terms().length) location.href = link.getAttribute('href');
       }
     });
     document.addEventListener('keydown', function (ev) {
@@ -257,6 +197,62 @@
     };
     window.addEventListener('mg-live-update', function (ev) { if (ev.detail && ev.detail.name === 'nodes') update(); });
     update();
+  })();
+
+  // Tooltips of the row buttons and the traceroute menu. They are the same in
+  // every row, so the rows come without them (hundreds of rows are fetched again
+  // at every refresh): tooltips are set here by class, and a menu is filled in
+  // when it opens.
+  (function () {
+    var table = document.getElementById('nodesTable');
+    if (!table) return;
+    var TIPS = [
+      ['a.node-link', 'Node page: details, signal history, neighbours'],
+      ['.na-trm', 'Traceroute with another hop limit'],
+      ['a.na-map', 'Show on the map'], ['span.na-map', 'No position known'],
+      ['a.na-tel', 'Telemetry graphs (battery, sensors)'], ['span.na-tel', 'No telemetry received'],
+      ['.na-chat', 'Chat'], ['.na-send', 'Send'],
+      ['.sig-relay', 'Heard via a relay: this is the signal of the last hop (the relay), not of this node']
+    ];
+    function tips(root) {
+      TIPS.forEach(function (t) {
+        root.querySelectorAll(t[0]).forEach(function (el) { el.title = t[1]; });
+      });
+      root.querySelectorAll('.na-tr').forEach(function (el) { el.title = 'Traceroute now (hop limit ' + el.value + ')'; });
+    }
+    window.mgLivePrep = window.mgLivePrep || {};
+    var prev = window.mgLivePrep.nodes;
+    window.mgLivePrep.nodes = function (body) {
+      if (typeof prev === 'function') prev(body);
+      tips(body);
+    };
+    tips(table.tBodies[0]);
+    table.addEventListener('show.bs.dropdown', function (ev) {
+      var form = ev.target.closest('form');
+      var ul = form && form.querySelector('.dropdown-menu');
+      if (!ul || ul.childElementCount) return;
+      var last = (form.querySelector('.na-tr') || {}).value;
+      var h = '<li><h6 class="dropdown-header">Traceroute, hop limit</h6></li>';
+      for (var i = 1; i <= 7; i++) {
+        h += '<li><button class="dropdown-item" type="submit" name="hops" value="' + i + '">' + i +
+             (String(i) === last ? ' <span class="text-body-secondary">(last used)</span>' : '') + '</button></li>';
+      }
+      ul.innerHTML = h;
+    });
+    // Closed again: empty, so the row is the same as a freshly fetched one.
+    // A moment later, not at once: a click on an item closes the menu first,
+    // and a button that is gone by then would no longer send its form.
+    table.addEventListener('hidden.bs.dropdown', function (ev) {
+      var form = ev.target.closest('form');
+      var ul = form && form.querySelector('.dropdown-menu');
+      if (ul) setTimeout(function () { if (!ul.classList.contains('show')) ul.replaceChildren(); }, 0);
+    });
+    // The auto-refresh fetches only the rows and the count, not the whole page.
+    window.mgLiveUrl = function () {
+      var u = new URL(location.href);
+      u.searchParams.set('live', '1');
+      return u.toString();
+    };
   })();
 
   // "Last heard": how long ago, e.g. "15 min" or "2 h 5 min". Counted on the
@@ -278,7 +274,7 @@
     function fill(root) {
       var now = (Date.now() + skew) / 1000;
       root.querySelectorAll('td.node-age').forEach(function (td) {
-        var ts = parseInt(td.getAttribute('data-ts') || '', 10);
+        var ts = parseInt(td.parentNode.getAttribute('data-seen') || '', 10);     // the row's last-seen time
         var txt = isNaN(ts) ? '—' : ago(Math.max(0, now - ts));
         if (td.textContent !== txt) td.textContent = txt;
       });

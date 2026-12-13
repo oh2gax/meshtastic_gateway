@@ -413,10 +413,13 @@
         if (Date.now() - heldSince < 60000) return;
       }
       busy = true;
-      fetch(location.href, { cache: 'no-store', credentials: 'same-origin' })
+      // A page with many rows names a lighter address that returns only its
+      // live parts (window.mgLiveUrl); otherwise the page itself is fetched.
+      var url = (typeof window.mgLiveUrl === 'function') ? window.mgLiveUrl() : location.href;
+      fetch(url, { cache: 'no-store', credentials: 'same-origin' })
         .then(function (r) {
           // A redirect elsewhere or an error: keep the page as it is.
-          if (!r.ok || (r.redirected && r.url.split('#')[0] !== location.href.split('#')[0])) return null;
+          if (!r.ok || (r.redirected && r.url.split('#')[0] !== url.split('#')[0])) return null;
           return r.text();
         })
         .then(function (html) {
@@ -539,6 +542,7 @@
     var label = document.getElementById('newMsgText');
     if (!badge || !label) return;
     function refresh() {
+      if (document.hidden) return;          // a tab in the background does not ask
       fetch('/api/unread_count', { cache: 'no-store' })
         .then(function (r) { return r.ok ? r.json() : { unread: 0 }; })
         .then(function (j) {
@@ -555,6 +559,7 @@
     }
     refresh();
     setInterval(refresh, 5000);
+    document.addEventListener('visibilitychange', refresh);
   })();
 </script>
 <script>
@@ -564,6 +569,7 @@
     var btn = document.getElementById('broadcastNavBtn');
     if (!btn) return;
     function refreshBroadcast() {
+      if (document.hidden) return;
       fetch('/api/broadcast_unread', { cache: 'no-store' })
         .then(function (r) { return r.ok ? r.json() : { unread: 0 }; })
         .then(function (j) {
@@ -581,6 +587,7 @@
     }
     refreshBroadcast();
     setInterval(refreshBroadcast, 5000);
+    document.addEventListener('visibilitychange', refreshBroadcast);
   })();
 </script>
 </body>

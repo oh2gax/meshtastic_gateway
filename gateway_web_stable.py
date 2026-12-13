@@ -32,6 +32,7 @@ Folder layout (keep together):
 """
 
 import csv
+import gzip
 import io
 import json
 import math
@@ -728,6 +729,7 @@ FMI_WFS_URL = "https://opendata.fmi.fi/wfs"
 FMI_FORECAST_QUERY = "fmi::forecast::edited::weather::scandinavia::point::simple"
 FMI_PARAMS = ("Temperature", "WindSpeedMS", "WindDirection", "Precipitation1h", "WeatherSymbol3")
 FMI_CACHE_SEC = 1800
+FMI_CACHE_MAX = 200
 FMI_DAYS = 3
 _FMI_CACHE: Dict[str, Tuple[float, str]] = {}
 _FMI_CACHE_LOCK = threading.Lock()
@@ -787,7 +789,10 @@ def fetch_fmi_forecast(place: Optional[str] = None, latlon: Optional[Tuple[float
         return None, f"FMI error {e.code}"
     except Exception as e:
         return None, f"FMI not reachable ({e.__class__.__name__})"
-    return parse_fmi_simple(data), ""
+    try:
+        return parse_fmi_simple(data), ""
+    except Exception as e:          # not the XML we expect (e.g. an error page)
+        return None, f"FMI answer not understood ({e.__class__.__name__})"
 
 
 def parse_fmi_simple(xml_bytes: bytes) -> Dict[int, Dict[str, float]]:
@@ -890,7 +895,12 @@ def _reply_fcast(query: str) -> str:
     name = label if latlon else " ".join(w[:1].upper() + w[1:] for w in label.split())
     reply = fit_text(f"Fcast {name} (FMI): " + " | ".join(lines))     # FMI open data, CC BY 4.0
     with _FMI_CACHE_LOCK:
-        _FMI_CACHE[key] = (time.time(), reply)
+        now_f = time.time()
+        for k in [k for k, v in _FMI_CACHE.items() if now_f - v[0] >= FMI_CACHE_SEC]:
+            _FMI_CACHE.pop(k, None)             # places whose answer is too old to use anyway
+        if len(_FMI_CACHE) >= FMI_CACHE_MAX:
+            _FMI_CACHE.clear()
+        _FMI_CACHE[key] = (now_f, reply)
     return reply
 
 
@@ -901,6 +911,8 @@ def ping_reply(packet: Dict[str, Any], gw_short: str) -> str:
     try:
         hops = int(hs) - int(hl) if hs is not None and hl is not None else None
     except (TypeError, ValueError):
+        hops = None
+    if hops is not None and hops < 0:      # fields that do not fit together: unknown
         hops = None
     sig = []
     if snr is not None:
@@ -3261,6 +3273,62 @@ def signal_flush_old(now: Optional[int] = None) -> int:
     return len(done)
 
 
+SIGNAL_STATE_KEY = "signal_acc_v1"
+
+
+def signal_save_state(conn: sqlite3.Connection) -> int:
+    """When the gateway stops: keep the half hour that is still being counted
+    (in the settings table), so that a restart or an update does not lose it."""
+    with _SIG_LOCK:
+        data = {str(num): dict(acc) for num, acc in _SIG_ACC.items()}
+    set_setting(conn, SIGNAL_STATE_KEY, json.dumps(data))
+    return len(data)
+
+
+def signal_load_state(conn: sqlite3.Connection, now: Optional[int] = None) -> int:
+    """At start: continue the half hour saved by signal_save_state(). A half
+    hour that ended while the gateway was down is stored as it was."""
+    raw = get_setting(conn, SIGNAL_STATE_KEY, "")
+    if not raw:
+        return 0
+    set_setting(conn, SIGNAL_STATE_KEY, "")          # use it once
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        return 0
+    now = utc_ts() if now is None else now
+    cur_bucket = now - now % SIGNAL_BUCKET_SEC
+    n = 0
+    for num_s, acc in (data.items() if isinstance(data, dict) else []):
+        try:
+            num = int(num_s)
+            acc = {"bucket": int(acc["bucket"]), "packets": int(acc["packets"]), "n_direct": int(acc["n_direct"]),
+                   "rssi_sum": float(acc["rssi_sum"]), "n_rssi": int(acc["n_rssi"]),
+                   "snr_sum": float(acc["snr_sum"]), "n_snr": int(acc["n_snr"]),
+                   "hops_min": None if acc.get("hops_min") is None else int(acc["hops_min"])}
+        except (KeyError, TypeError, ValueError):
+            continue
+        if acc["bucket"] > cur_bucket or acc["bucket"] < cur_bucket - 7 * 86400 or acc["packets"] <= 0:
+            continue                                     # a clock that jumped, or very old: leave out
+        if acc["bucket"] < cur_bucket:
+            try:
+                _sig_flush_one(num, acc)
+            except Exception as e:
+                print(f"[GW] signal state flush error: {e}")
+        else:
+            with _SIG_LOCK:
+                have = _SIG_ACC.get(num)
+                if have is None or have["bucket"] != acc["bucket"]:
+                    _SIG_ACC[num] = acc
+                else:                                    # packets counted since the start: add up
+                    for k in ("packets", "n_direct", "rssi_sum", "n_rssi", "snr_sum", "n_snr"):
+                        have[k] += acc[k]
+                    if acc["hops_min"] is not None:
+                        have["hops_min"] = acc["hops_min"] if have["hops_min"] is None else min(have["hops_min"], acc["hops_min"])
+        n += 1
+    return n
+
+
 # -------------------------
 # Links: who hears whom (map overlay, node page)
 # -------------------------
@@ -4134,7 +4202,15 @@ class Gateway:
             reply = job["reply"]
         else:
             builder = SERVICE_REPLY_BUILDERS.get(service)
-            reply = builder(query) if builder else f"Unknown service {service}"
+            try:
+                reply = builder(query) if builder else f"Unknown service {service}"
+            except Exception as e:
+                # The data source answered something unexpected: say so instead of
+                # leaving the node without an answer, and note it in the log.
+                print(f"[GW] service {service} failed: {e.__class__.__name__}: {e}")
+                log_service_event(self.db, service, sender_id, to_id, query, "fail",
+                                  f"{e.__class__.__name__}: {e}")
+                reply = f"{service}: not available right now, please try again later."
         reply = fit_text(reply)
         try:
             delay = int(get_setting(self.db, METAR_DELAY_KEY, "3") or 3)
@@ -4250,7 +4326,16 @@ class Gateway:
 
     def _finish_traceroute(self, tr_id: int, status: str, **fields: Any) -> None:
         ts = utc_ts()
-        tr_update(self.db, tr_id, status=status, done_ts=ts, done_ts_iso=iso_utc(ts), **fields)
+        cols = {"status": status, "done_ts": ts, "done_ts_iso": iso_utc(ts), **fields}
+        # Only one that is still open: an answer and its timeout can arrive at the
+        # same moment (radio thread and gateway loop), and the first one stands.
+        with DB_LOCK:
+            cur = self.db.execute(
+                f"UPDATE traceroutes SET {', '.join(k + ' = ?' for k in cols)} "
+                "WHERE id = ? AND status IN ('queued', 'sent')", (*cols.values(), int(tr_id)))
+            self.db.commit()
+            if not cur.rowcount:
+                return
         row = tr_get(self.db, tr_id)
         if row is None:
             return
@@ -4643,11 +4728,45 @@ def _same_origin_posts_only():
         abort(403)
     return None
 
+
+# Text answers of this size or more are sent compressed when the browser accepts
+# it (every browser does). Pages with long tables shrink to about a tenth, which
+# matters most when the Pi is on Wi-Fi or the page is read over a slow link.
+# Level 1: almost all of the gain for the least work.
+GZIP_MIN_BYTES = 1400
+GZIP_TYPES = frozenset(("text/html", "application/json", "text/plain", "text/csv"))
+
+@app.after_request
+def _gzip_big_text(resp):
+    try:
+        if (resp.status_code != 200 or resp.direct_passthrough or resp.is_streamed
+                or "Content-Encoding" in resp.headers
+                or resp.mimetype not in GZIP_TYPES
+                or "gzip" not in request.headers.get("Accept-Encoding", "").lower()):
+            return resp
+        data = resp.get_data()
+        if len(data) < GZIP_MIN_BYTES:
+            return resp
+        resp.set_data(gzip.compress(data, compresslevel=1))
+        resp.headers["Content-Encoding"] = "gzip"
+        resp.vary.add("Accept-Encoding")
+    except Exception as e:      # never lose an answer because of this
+        print("[WEB] gzip skipped:", repr(e))
+    return resp
+
 DB_CONN = db_connect()
 init_db(DB_CONN)
 TELEM_CONN = telemetry_connect()
 
 gateway = Gateway(HOST, DB_CONN)
+
+# Signal history: continue the half hour that was being counted at the last stop.
+try:
+    _n_sig = signal_load_state(DB_CONN)
+    if _n_sig:
+        print(f"[GW] signal history: continued the running half hour of {_n_sig} nodes")
+except Exception as _e:
+    print(f"[GW] signal state load error: {_e}")
 
 # Make helper available in templates
 app.jinja_env.globals["node_display"] = node_display
@@ -4901,7 +5020,7 @@ def send_form():
 
 @app.post("/send")
 def send_post():
-    to_id = (request.form.get("to_id", "") or "").strip()
+    to_id = (request.form.get("to_id", "") or "").strip().lower()      # node IDs are stored in lower case
     text = (request.form.get("text", "") or "").strip()
     try:
         ch = int(request.form.get("channel", "0"))
@@ -4954,7 +5073,9 @@ def nodes():
         telem_ids = {node_id_from_num(n) for n in telemetry_node_nums(TELEM_CONN)}
     except Exception:
         telem_ids = set()
-    return render_template("nodes.html", host=HOST, extra_head="", rows=rows, window=window,
+    # ?live=1 (the page's auto-refresh): only the rows and the count.
+    template = "nodes_live.html" if request.args.get("live") == "1" else "nodes.html"
+    return render_template(template, host=HOST, extra_head="", rows=rows, window=window,
                            newer_ids=newer_node_ids(DB_CONN), server_now=utc_ts(),
                            hop_default=hop_default, my_id=(gateway.my_id or ""),
                            own_pos_known=own is not None, telem_ids=telem_ids)
@@ -4978,6 +5099,8 @@ def chat_with(node_id: str):
     node_id = (node_id or "").strip()
     if not node_id:
         return redirect(url_for("chat_index"))
+    if NODE_ID_RE.fullmatch(node_id) and node_id != node_id.lower():
+        return redirect(url_for("chat_with", node_id=node_id.lower()))
     try:
         limit = int(request.args.get("limit", str(DEFAULT_CHAT_LIMIT)))
     except ValueError:
@@ -5004,7 +5127,7 @@ def chat_with(node_id: str):
 
 @app.post("/chat/<path:node_id>/send")
 def chat_send(node_id: str):
-    node_id = (node_id or "").strip()
+    node_id = (node_id or "").strip().lower()
     text = (request.form.get("text", "") or "").strip()
     if not text:
         return redirect(url_for("chat_with", node_id=node_id))
@@ -5130,7 +5253,7 @@ def map_view():
         trace_id = int(request.args.get("trace", "0") or 0)
     except Exception:
         trace_id = 0
-    focus = (request.args.get("focus", "") or "").strip()
+    focus = (request.args.get("focus", "") or "").strip().lower()
     if not re.fullmatch(r"![0-9a-fA-F]{8}", focus):
         focus = ""
     home = node_position(DB_CONN, gateway.my_id)    # the gateway's own position, for the Home button
@@ -5202,7 +5325,7 @@ def traceroute_view():
 
 @app.post("/traceroute/start")
 def traceroute_start():
-    target = (request.form.get("target", "") or "").strip()
+    target = (request.form.get("target", "") or "").strip().lower()
     try:
         hops = int(request.form.get("hops", str(TRACEROUTE_DEFAULT_HOPS)))
     except Exception:
@@ -5771,7 +5894,18 @@ def start_gateway_thread() -> threading.Thread:
     return t
 
 
+def _on_sigterm(_signum, _frame) -> None:
+    # systemd stops the service with SIGTERM, which would end Python at once.
+    # Leave through the normal exit instead, so the "finally" below runs.
+    raise SystemExit(0)
+
+
 if __name__ == "__main__":
+    import signal as _os_signal
+    try:
+        _os_signal.signal(_os_signal.SIGTERM, _on_sigterm)
+    except (ValueError, OSError, AttributeError) as e:
+        print(f"[GW] no SIGTERM handler: {e}")
     gw_thread = start_gateway_thread()
     cleanup_thread = start_unknown_cleanup_thread()
     retention_thread = start_retention_thread()
@@ -5779,3 +5913,7 @@ if __name__ == "__main__":
         app.run(host=WEB_HOST, port=WEB_PORT, debug=False, use_reloader=False, threaded=True)
     finally:
         gateway.stop()
+        try:
+            print(f"[GW] signal history: kept the running half hour of {signal_save_state(DB_CONN)} nodes")
+        except Exception as e:
+            print(f"[GW] signal state save error: {e}")

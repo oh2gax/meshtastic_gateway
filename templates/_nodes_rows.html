@@ -1,0 +1,52 @@
+{#- The rows of the Active Nodes table. Shared by nodes.html (the page) and
+    nodes_live.html (what the auto-refresh fetches), and kept small on purpose:
+    with a month of nodes there are hundreds of rows, sent again at every refresh.
+    So: no indentation, no repeated tooltips (nodes.html sets them by class) and
+    the traceroute menu is filled in when it is opened. -#}
+{%- import "_macros.html" as ui -%}
+{%- for r in rows -%}
+{%- set id = r['node_id'] -%}
+{%- set q = id|urlencode -%}
+{%- set relayed = r['last_hops'] is not none and r['last_hops'] > 0 -%}
+{%- set use_direct = relayed and r['direct_ts'] is not none -%}
+{%- set kind = ('lastdirect' if use_direct else 'relay') if relayed else 'direct' -%}
+{%- set rssi = r['direct_rssi'] if use_direct else r['last_rssi'] -%}
+{%- set snr = r['direct_snr'] if use_direct else r['last_snr'] -%}
+{%- set has_pos = r['last_lat'] is not none and r['last_lon'] is not none -%}
+<tr data-seen="{{ r['last_seen_ts'] or '' }}"
+{%- if rssi is not none %} data-rssi="{{ rssi }}"{% endif %}
+{%- if snr is not none %} data-snr="{{ snr }}"{% endif %}
+{%- if kind == 'relay' %} data-grp="1"{% endif %}
+{%- if r['last_hops'] is not none %} data-hops="{{ r['last_hops'] }}"{% endif %}
+{%- if r['distance_km'] is not none %} data-dist="{{ r['distance_km'] }}"{% endif %}>
+<td class="mono small text-nowrap">{{ ui.ts(r['last_seen_ts'], r['last_seen_iso']) }}</td>
+<td class="mono small text-nowrap node-age"></td>
+<td class="node-id">{{ id }}</td>
+<td class="fw-medium"><a class="node-link" href="/node/{{ q }}">{{ node_display(r['long_name'], r['short_name'], id) }}</a>
+{%- if newer_ids.get(id) %} <a class="chip chip-oldid" href="/node/{{ newer_ids[id]|urlencode }}" title="Earlier ID of this device: it now uses {{ newer_ids[id] }} (e.g. after a firmware update)">old ID</a>{% endif %}</td>
+<td class="mono small dim">{{ r['hw_model'] or '' }}</td>
+{{ ui.sig_cell(rssi, kind, r['direct_ts'], brief=true) }}
+{{- ui.sig_cell(snr, kind, r['direct_ts'], icon=true, brief=true) }}
+<td class="mono">{% if has_pos %}<span class="text-success">Y</span>{% else %}<span class="dim">—</span>{% endif %}</td>
+<td class="mono">{% if r['last_hops'] is not none %}{{ r['last_hops'] }}{% else %}<span class="dim">—</span>{% endif %}</td>
+<td class="mono small text-end text-nowrap">
+{%- if id == my_id %}<span class="dim" title="This gateway">gateway</span>
+{%- elif r['distance_km'] is not none %}{{ '%.1f'|format(r['distance_km']) }} km
+{%- else %}<span class="dim">—</span>{% endif %}</td>
+<td><div class="row-actions">
+{%- if id != my_id -%}
+<form method="post" action="/traceroute/start" class="m-0 btn-group"><input type="hidden" name="target" value="{{ id }}">
+{#- #}<button class="btn btn-sm btn-outline-success na-tr" type="submit" name="hops" value="{{ hop_default }}"><i class="bi bi-signpost-split"></i></button>
+{#- #}<button type="button" class="btn btn-sm btn-outline-success dropdown-toggle dropdown-toggle-split na-trm" data-bs-toggle="dropdown" data-bs-popper-config='{"strategy":"fixed"}' aria-expanded="false"></button>
+{#- #}<ul class="dropdown-menu dropdown-menu-end"></ul></form>
+{%- endif -%}
+{%- if has_pos %}<a class="btn btn-sm btn-outline-primary na-map" href="/map?focus={{ q }}&amp;window={{ window }}"><i class="bi bi-geo-alt"></i></a>
+{%- else %}<span class="btn btn-sm btn-outline-secondary disabled na-map" aria-disabled="true"><i class="bi bi-geo-alt"></i></span>{% endif -%}
+{%- if id in telem_ids %}<a class="btn btn-sm btn-outline-primary na-tel" href="/debug?tab=telemetry&amp;node={{ q }}"><i class="bi bi-graph-up"></i></a>
+{%- else %}<span class="btn btn-sm btn-outline-secondary disabled na-tel" aria-disabled="true"><i class="bi bi-graph-up"></i></span>{% endif -%}
+<a class="btn btn-sm btn-outline-primary na-chat" href="/chat/{{ q }}"><i class="bi bi-chat-dots"></i></a>
+{#- #}<a class="btn btn-sm btn-outline-secondary na-send" href="/send?to_id={{ q }}"><i class="bi bi-pencil-square"></i></a>
+{#- #}</div></td></tr>
+{% else -%}
+<tr><td colspan="11" class="empty-state"><i class="bi bi-diagram-3"></i>No nodes heard in this window.</td></tr>
+{%- endfor -%}

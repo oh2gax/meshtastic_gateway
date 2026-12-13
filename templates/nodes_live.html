@@ -1,0 +1,6 @@
+{#- What the auto-refresh of Active Nodes fetches (/nodes?live=1): only the
+    parts that change, without the page around them. -#}
+<span data-mg-live="count">{{ rows|length }} node{{ '' if rows|length == 1 else 's' }}</span>
+<table><tbody data-mg-live="nodes">
+{% include "_nodes_rows.html" %}
+</tbody></table>

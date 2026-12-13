@@ -8,8 +8,7 @@
 {% block body %}
 <div class="page-head">
   <h5><i class="bi bi-geo-alt"></i> Map
-    <span class="chip mono">window={{ window }}</span>
-    <span class="chip mono">markers=<span id="markerCount">{{ rows|length }}</span></span>
+    <span class="chip" title="Nodes with a known position heard within the chosen time (and those with a track in the chosen track time)"><span id="markerCount">{{ rows|length }}</span><span id="markerWord">node{{ '' if rows|length == 1 else 's' }}</span></span>
   </h5>
   <div class="toolbar">
     {{ ui.seg([
@@ -146,7 +145,7 @@
   function savedView() {
     try {
       const v = JSON.parse(localStorage.getItem(VIEW_KEY) || "null");
-      if (v && isFinite(v.lat) && isFinite(v.lon) && isFinite(v.z) && Math.abs(v.lat) <= 90) return v;
+      if (v && Number.isFinite(v.lat) && Number.isFinite(v.lon) && Number.isFinite(v.z) && Math.abs(v.lat) <= 90) return v;
     } catch (e) {}
     return null;
   }
@@ -584,14 +583,17 @@
     for (const [id, s] of stacks) {
       const m = markers.get(id);
       if (!m || !markerLayer.hasLayer(m)) continue;
-      L.polyline([[s.lat, s.lon], m.getLatLng()], {color: "#64748b", weight: 1.2, opacity: 0.85, interactive: false})
+      // In the circles' pane (above the links), behind the circles themselves.
+      L.polyline([[s.lat, s.lon], m.getLatLng()], {pane: "nodesPane", color: "#64748b", weight: 1.2, opacity: 0.85, interactive: false})
         .addTo(stackLayer).bringToBack();
       const k = s.lat + "," + s.lon;
       if (!dots.has(k)) {
         dots.add(k);
-        L.circleMarker([s.lat, s.lon], {radius: 3, weight: 0, fillColor: "#475569", fillOpacity: 0.9, interactive: false})
-          .bindTooltip(`${s.n} nodes report this same point`, {direction: "left", offset: [-4, 0]})
-          .addTo(stackLayer);
+        // a wide invisible edge makes the small dot easy to point at
+        L.circleMarker([s.lat, s.lon], {pane: "nodesPane", radius: 4, weight: 8, color: "#475569", opacity: 0,
+                                        fillColor: "#475569", fillOpacity: 0.9})
+          .bindTooltip(`${s.n} nodes report this same point`, {direction: "left", offset: [-6, 0]})
+          .addTo(stackLayer).bringToBack();
       }
     }
   }
@@ -600,13 +602,28 @@
     drawStacks(true);
   });
 
+  // One refresh at a time: a call during a running one is done right after it
+  // (so a changed setting is never lost), and a failed one (the gateway is
+  // restarting) just waits for the next tick.
+  let refreshing = false, refreshAgain = false;
   async function refreshMarkersAndList() {
+    if (refreshing) { refreshAgain = true; return; }
+    refreshing = true;
+    try { await doRefresh(); }
+    catch (e) { /* no answer: keep what is shown */ }
+    finally {
+      refreshing = false;
+      if (refreshAgain) { refreshAgain = false; refreshMarkersAndList(); }
+    }
+  }
+  async function doRefresh() {
     const q = trackQuery();
     q.set("window", MAP_WINDOW);
     if (trk.mode === "period") q.set("period", "1");
     const res = await fetch("/map/data?" + q.toString(), {cache:"no-store"});
     const data = await res.json();
     document.getElementById("markerCount").textContent = data.nodes.length.toString();
+    document.getElementById("markerWord").textContent = data.nodes.length === 1 ? "node" : "nodes";
     if (data.home) { HOME = data.home; updateHomeBtn(); }
 
     if (data.now) clockSkew = data.now * 1000 - Date.now();
@@ -829,7 +846,9 @@
         ${fmtT(t.first_ts)} – ${fmtT(t.last_ts)}<br>${t.n} positions · ${fmtKm(t.km)} km travelled`;
       const ll = pts.map(p => [p[0], p[1]]);
       if (ll.length >= 2) {
-        L.polyline(ll, {color: c, weight: 3.5, opacity: 0.9, nodeId: id}).bindPopup(pop).addTo(trackLayer);
+        // On the same canvas as the time dots and drawn before them: in SVG the
+        // line would lie above the canvas and take the pointer from every dot.
+        L.polyline(ll, {renderer: trkRenderer, color: c, weight: 3.5, opacity: 0.9, nodeId: id}).bindPopup(pop).addTo(trackLayer);
       }
       if (pts.length <= 600) {
         for (let i = 1; i < pts.length - 1; i++) {
@@ -879,8 +898,10 @@
   function setTimer() {
     if (timer) clearInterval(timer);
     const rateMs = parseInt(document.getElementById("mapRate").value || "5", 10) * 1000;
-    timer = setInterval(refreshMarkersAndList, rateMs);
+    // A tab in the background does not ask the gateway; it catches up when shown.
+    timer = setInterval(() => { if (!document.hidden) refreshMarkersAndList(); }, rateMs);
   }
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshMarkersAndList(); });
   document.getElementById("mapRate").addEventListener("change", setTimer);
   showTrkControls();
 
@@ -934,7 +955,7 @@
   try { linksOn = localStorage.getItem(LINKS_KEY) === "1"; } catch (e) {}
   function snrColor(v) { return v == null ? "#6b7280" : v >= 0 ? "#16a34a" : v >= -10 ? "#d97706" : "#dc2626"; }
   function ago(ts) {
-    const s = Math.max(0, Math.floor(Date.now() / 1000 - ts));
+    const s = Math.max(0, Math.floor((Date.now() + clockSkew) / 1000 - ts));     // by the gateway's clock
     return s < 90 ? "just now" : s < 5400 ? Math.round(s / 60) + " min ago" : s < 129600 ? Math.round(s / 3600) + " h ago" : Math.round(s / 86400) + " d ago";
   }
   const SRC = {direct: "heard by the gateway", trace: "traceroute", neighbor: "neighbour report", relay: "relayed packet"};

@@ -23,7 +23,50 @@ User-facing notes are in `doc/whats_new.md` (shown in the What's new window).
 - **Version in the navigation bar**: `app_version` as small text left of the ✨ button (`#navVersion`,
   `.mg-version`, from 992 px up); clicking it opens What's new like the button and the footer link.
 
+### Changed
+- **Active Nodes: smaller rows, lighter refresh.** The rows moved to `templates/_nodes_rows.html` and carry only
+  what differs per node: no indentation, `data-seen` / `data-rssi` / `data-snr` / `data-hops` / `data-dist` /
+  `data-grp` only when there is a value (name, age, search text and link are read from the cells), tooltips set
+  by class in the page script, and the traceroute menu filled in when it opens (emptied again when closed, so
+  a row equals a freshly fetched one). 3.8 kB -> 1.75 kB per row. `/nodes?live=1` returns only the count and
+  the rows (`templates/nodes_live.html`); the soft refresh in `base.html` fetches `window.mgLiveUrl()` when a
+  page defines it. A month of nodes (196 rows): page 789 kB / 34 ms -> 389 kB / 14 ms, refresh 344 kB / 13 ms.
+- **Compressed answers.** `_gzip_big_text()` (after_request) sends `text/html`, JSON, plain text and CSV answers
+  of 1400 bytes or more with gzip (level 1) when the browser accepts it; files (`static/`, the guide PDF) and
+  everything but status 200 are left alone. The month above: page 42 kB, refresh 26 kB, about 2 ms more work;
+  `/map/data` 59 -> 14 kB, Traceroute (100 rows) 96 -> 21 kB.
+- **Headings.** The `window=...` chips are removed from Active Nodes and the Map (the buttons show the window);
+  the count chips read *59 nodes* instead of `count=59` / `markers=59`. Send: the note under the node list
+  reads *The list has the nodes heard within 2h*.
+
 ### Fixed
+Code audit of everything added since 2026-12-12 (twelve findings):
+- **Signal history lost the running half hour at every stop.** systemd stops the service with SIGTERM, which ended
+  Python at once (no `finally`), and the 30-minute accumulators (`_SIG_ACC`) live in memory only. Now: a SIGTERM
+  handler leaves through the normal exit; `signal_save_state()` stores the accumulators in the settings table
+  (`signal_acc_v1`) and `signal_load_state()` continues them at start (merged with packets already counted;
+  a half hour that ended meanwhile is stored as it was; used once, validated).
+- **Map: track time dots never showed their tooltip**: the track polyline was SVG, which Leaflet stacks above
+  the canvas of the dots (`.leaflet-pane svg` z-index 200, canvas 100), so the line took the pointer. The line
+  is now drawn on the same canvas, before the dots.
+- **Map: the dot of a shared position** had `interactive: false`, so its tooltip (*N nodes report this same
+  point*) never opened. It is interactive now (wide invisible edge), in the circles' pane behind the circles.
+- **Services: a reply builder that raised** left the request without reply and without a log entry. The worker
+  now logs `fail` with the reason and answers *not available right now*; `fetch_fmi_forecast()` returns an error
+  for an answer that is not the expected XML.
+- **Map polling**: `refreshMarkersAndList()` runs one refresh at a time (a call during a running one is done right
+  after it), survives a failed fetch, and rests while the tab is hidden (catching up on `visibilitychange`); the
+  unread and broadcast badge checks rest in a hidden tab too.
+- `cmd ping`: inconsistent hop fields gave *via -1 hops*; now *hops unknown*.
+- Node IDs typed in capitals (`/send`, `/chat/<id>`, `/traceroute/start`, `/map?focus=`) are put in lower case;
+  a traceroute to the gateway's own ID in capitals is refused like in lower case.
+- Traceroute: `_finish_traceroute()` only finishes a request that is still `queued` / `sent` (one conditional
+  UPDATE), so an answer and its timeout arriving together cannot overwrite each other or send two replies.
+- Map: a remembered view with a missing value (`isFinite(null)` is true) stopped the page script;
+  `Number.isFinite` now. Link tooltips count *x min ago* by the gateway's clock. The FMI reply cache drops
+  expired places and is capped at 200.
+- Docs: a hop count of 1 is not always one relay (zero-cost hops between favourite routers); the *1 hop* column
+  titles, the guide and the README say so.
 - Map: link lines gave no details once a track had been shown: the canvas of the track time dots (overlay pane,
   400) covered the links pane (390) and took the pointer over the whole map. New order: tracks 400, links 410,
   node circles in their own pane 420 (so they stay clickable). Each link also gets an invisible 14 px band that

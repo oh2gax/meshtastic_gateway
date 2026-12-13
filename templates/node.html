@@ -118,7 +118,7 @@
       {% if relay_via %}
       <div class="table-responsive">
       <table class="table table-sm align-middle mb-0 small">
-        <thead><tr><th>Passed on by</th><th class="text-end" title="Packets">Packets</th><th class="text-end" title="Packets with exactly one relay: the whole path is known">1 hop</th><th class="ps-3" title="How well the gateway heard the relay">SNR</th><th>Last</th></tr></thead>
+        <thead><tr><th>Passed on by</th><th class="text-end" title="Packets">Packets</th><th class="text-end" title="Packets whose hop count says one relay. Usually that is the whole path; routers set up with zero-cost hops are not counted, so there can be more.">1 hop</th><th class="ps-3" title="How well the gateway heard the relay">SNR</th><th>Last</th></tr></thead>
         <tbody>
         {% for x in relay_via %}
           <tr>
@@ -146,7 +146,7 @@
       {% if relay_for %}
       <div class="table-responsive">
       <table class="table table-sm align-middle mb-0 small">
-        <thead><tr><th>Packets from</th><th class="text-end">Packets</th><th class="text-end" title="Packets with exactly one relay: this node heard the sender directly">1 hop</th><th>Last</th></tr></thead>
+        <thead><tr><th>Packets from</th><th class="text-end">Packets</th><th class="text-end" title="Packets whose hop count says one relay: this node then usually heard the sender directly (routers with zero-cost hops are not counted)">1 hop</th><th>Last</th></tr></thead>
         <tbody>
         {% for x in relay_for %}
           <tr>

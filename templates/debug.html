@@ -23,6 +23,10 @@
     <button class="nav-link{% if tab == 'telemetry' %} active{% endif %}" id="tmTab" data-bs-toggle="tab" data-bs-target="#tmPane"
             data-tab="telemetry" type="button" role="tab"><i class="bi bi-graph-up"></i> Telemetry</button>
   </li>
+  <li class="nav-item" role="presentation">
+    <button class="nav-link{% if tab == 'stats' %} active{% endif %}" id="stTab" data-bs-toggle="tab" data-bs-target="#stPane"
+            data-tab="stats" type="button" role="tab"><i class="bi bi-bar-chart"></i> Statistics</button>
+  </li>
 </ul>
 
 <div class="tab-content">
@@ -96,6 +100,24 @@
     <div class="tm-info" id="tmInfo"></div>
     <div class="row g-3" id="tmCharts"></div>
   </div>
+</div>
+
+<div class="tab-pane fade{% if tab == 'stats' %} show active{% endif %}" id="stPane" role="tabpanel">
+  <div class="tm-head">
+    <h6 class="m-0">What the gateway has heard</h6>
+    <div class="toolbar">
+      <div class="btn-group seg" role="group" id="stRange">
+        <button type="button" class="btn btn-outline-secondary" data-range="24h">24 h</button>
+        <button type="button" class="btn btn-outline-secondary" data-range="7d">7 d</button>
+        <button type="button" class="btn btn-outline-secondary" data-range="30d">30 d</button>
+        <button type="button" class="btn btn-outline-secondary" data-range="1y">1 y</button>
+      </div>
+    </div>
+  </div>
+  <div class="tm-info" id="stInfo">Loading…</div>
+  <div class="st-tiles" id="stTiles"></div>
+  <div class="row g-3" id="stCharts"></div>
+  <div class="row g-3 mt-0" id="stTables"></div>
 </div>
 </div>
 
@@ -186,6 +208,7 @@
       const u = new URL(location.href);
       if (tab === "packets") { u.searchParams.delete("tab"); u.searchParams.delete("node"); }
       else u.searchParams.set("tab", tab);
+      if (tab === "stats") u.searchParams.delete("node");
       history.replaceState(null, "", u);
       if (tab === "packets") refreshDebug();
       window.dispatchEvent(new CustomEvent("mg-tab-shown", { detail: tab }));
@@ -194,4 +217,5 @@
 </script>
 <script src="https://cdn.jsdelivr.net/npm/uplot@1.6.32/dist/uPlot.iife.min.js"></script>
 <script src="{{ url_for('static', filename='telemetry.js') }}?v={{ app_version }}"></script>
+<script src="{{ url_for('static', filename='stats.js') }}?v={{ app_version }}"></script>
 {% endblock %}

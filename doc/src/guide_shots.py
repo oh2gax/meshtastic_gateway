@@ -300,6 +300,146 @@ def build_demo_telemetry(g) -> None:
         conn.commit()
 
 
+# More invented nodes for the Statistics figure: name, short name, hardware, hops, how often heard (0..1)
+STATS_NODES = [
+    ("Ridge Repeater", "RDG1", "STATION_G2", 1, 1.0), ("Water Tower", "WTWR", "RAK4631", 1, 1.0),
+    ("School Roof", "SCHL", "HELTEC_V3", 2, 0.9), ("Marina West", "MRNA", "HELTEC_V4", 2, 0.9),
+    ("Old Mill", "MILL", "RAK4631", 2, 0.8), ("Library Node", "LIBR", "HELTEC_V3", 3, 0.8),
+    ("Ski Hill", "SKI1", "STATION_G2", 2, 0.9), ("Garden Shed", "SHED", "HELTEC_V3", 0, 0.7),
+    ("Balcony North", "BALC", "SEEED_XIAO_S3", 0, 0.8), ("Sauna Solar", "SAUN", "RAK4631", 3, 0.6),
+    ("Bus Depot", "BUSD", "HELTEC_V4", 3, 0.7), ("Fire Station", "FIRE", "HELTEC_V4", 2, 0.9),
+    ("Hiker One", "HIK1", "TRACKER_T1000_E", 2, 0.25), ("Hiker Two", "HIK2", "TRACKER_T1000_E", 3, 0.2),
+    ("Kayak", "KAYK", "TRACKER_T1000_E", 3, 0.15), ("Dog Walker", "DOGW", "HELTEC_MESH_NODE_T114", 1, 0.35),
+    ("Allotment", "ALLT", "HELTEC_MESH_NODE_T114", 4, 0.5), ("Observatory", "OBSV", "RAK4631", 4, 0.6),
+    ("Ferry Pier", "FERY", "HELTEC_V3", 3, 0.7), ("Mast East", "MAST", "STATION_G2", 1, 1.0),
+    ("Workshop", "WSHP", "SEEED_XIAO_S3", 1, 0.6), ("Camping Site", "CAMP", "HELTEC_V4", 5, 0.3),
+    ("Golf Club", "GOLF", "HELTEC_V3", 4, 0.4), ("Lighthouse", "LGHT", "RAK4631", 4, 0.5),
+    ("Scout Hut", "SCUT", "HELTEC_V3", 3, 0.45), ("Museum", "MUSM", "XIAO_NRF52_KIT", 2, 0.6),
+]
+
+
+def build_demo_stats(g) -> None:
+    """More invented data for the Statistics figure: 26 more nodes, a month of
+    signal history, messages, service requests, relays, and the packet counts of
+    the last nine days. Called after the other figures, so they stay as they are."""
+    import math
+    import random
+    rnd = random.Random(11)
+    conn, tconn = g.DB_CONN, g.TELEM_CONN
+    since = ago(9 * 1440)
+    days = 30
+    extra = []
+    for i, (ln, sn, hw, hops, often) in enumerate(STATS_NODES):
+        nid = "!5e20b%03x" % (i + 1)
+        last = rnd.randint(2, 50) if often > 0.5 else rnd.randint(60, 900)
+        g.upsert_node(conn, node_id=nid, node_num=int(nid[1:], 16), long_name=ln, short_name=sn, hw_model=hw,
+                      last_seen_ts=ago(last), last_rssi=-70 - 8 * hops - rnd.randint(0, 12),
+                      last_snr=round(8 - 3.5 * hops + rnd.gauss(0, 2), 2), last_hops=hops)
+        if hops == 0:
+            g.update_node_direct_signal(conn, nid, -82, 4.0, ago(last))
+        extra.append((nid, hops, often, last))
+    # six of them are new this week (two today)
+    with g.DB_LOCK:
+        conn.execute("UPDATE nodes SET first_seen_ts = NULL")
+        for nid, mins in (("!5e20b00d", 190), ("!5e20b018", 610), ("!5e20b010", 2 * 1440 + 300),
+                          ("!5e20b019", 3 * 1440 + 80), ("!5e20b016", 5 * 1440), ("!5e20b01a", 6 * 1440 + 500)):
+            conn.execute("UPDATE nodes SET first_seen_ts = ? WHERE node_id = ?", (ago(mins), nid))
+        conn.execute("INSERT OR REPLACE INTO settings(key, value) VALUES('stats_since_ts', ?)", (str(since),))
+        conn.commit()
+
+    # signal history: every node, a month in half-hour steps (the first nodes already have a week)
+    every = [(nid, hops if hops is not None else 2, 1.0, mins)
+             for nid, _ln, _sn, _hw, _lat, _lon, rssi, _snr, hops, mins in NODES if nid != GW and rssi is not None] + extra
+    rows, counts = [], {}
+    t_first = NOW - NOW % 1800 - days * 86400
+    with g.TELEM_LOCK:
+        have = {(r[0], r[1]) for r in tconn.execute("SELECT node_num, ts FROM samples WHERE metric = 203")}
+    for nid, hops, often, last in every:
+        num = int(nid[1:], 16)
+        t = t_first
+        t_end = ago(last)
+        first_seen = conn.execute("SELECT first_seen_ts FROM nodes WHERE node_id = ?", (nid,)).fetchone()[0]
+        while t <= t_end:
+            h = ((t + 7200) % 86400) / 3600                    # local hour
+            awake = 0.55 + 0.45 * math.sin((h - 9) / 24 * 2 * math.pi)       # busier in the afternoon
+            grow = 0.75 + 0.25 * (t - t_first) / (days * 86400)              # the mesh grows a little
+            heard = rnd.random() < often * (0.55 + 0.45 * awake) * grow and (not first_seen or t >= first_seen)
+            if heard and (num, t + 900) not in have:
+                pk = max(1, int(rnd.gauss(3.2 if hops <= 1 else 2.0, 1.3) * (0.7 + 0.6 * awake)))
+                hop_v = max(0, hops + (1 if rnd.random() < 0.12 else 0) - (1 if hops and rnd.random() < 0.06 else 0))
+                rows.append((num, 202, t + 900, float(hop_v)))
+                rows.append((num, 203, t + 900, float(pk)))
+            t += 1800
+    with g.TELEM_LOCK:
+        tconn.executemany("INSERT OR REPLACE INTO samples(node_num, metric, ts, value) VALUES (?, ?, ?, ?)", rows)
+        # packet counts by hops and by type for the days since `since`, matching the history
+        hop_of = {}
+        for num, metric, ts, value in tconn.execute("SELECT node_num, metric, ts, value FROM samples WHERE metric IN (202, 203) AND ts >= ?", (since,)):
+            hop_of.setdefault((num, ts), [0, 0])[0 if metric == 203 else 1] = int(value)
+        kinds = [("POSITION_APP", 34), ("TELEMETRY_APP", 27), ("NODEINFO_APP", 13), ("ROUTING_APP", 8), ("ENCRYPTED", 8),
+                 ("TEXT_MESSAGE_APP", 5), ("NEIGHBORINFO_APP", 3), ("TRACEROUTE_APP", 1), ("MAP_REPORT_APP", 1)]
+        names, weights = [k for k, _ in kinds], [w for _, w in kinds]
+        for (num, ts), (pk, hop) in hop_of.items():
+            b = ts - ts % 1800
+            counts[(b, "h:%d" % min(hop, 7))] = counts.get((b, "h:%d" % min(hop, 7)), 0) + pk
+            for k in rnd.choices(names, weights, k=pk):
+                counts[(b, "p:" + k)] = counts.get((b, "p:" + k), 0) + 1
+        tconn.execute("DELETE FROM pkt_counts")
+        tconn.executemany("INSERT INTO pkt_counts(bucket, kind, n) VALUES (?, ?, ?)", [(b, k, n) for (b, k), n in counts.items()])
+        tconn.execute("DELETE FROM series")
+        tconn.execute("""
+            INSERT INTO series(node_num, metric, first_ts, last_ts, last_value, n)
+            SELECT s.node_num, s.metric, MIN(s.ts), MAX(s.ts),
+                   (SELECT value FROM samples x WHERE x.node_num = s.node_num AND x.metric = s.metric
+                    ORDER BY ts DESC LIMIT 1), COUNT(*)
+            FROM samples s GROUP BY s.node_num, s.metric""")
+        tconn.commit()
+
+    # messages, service requests, traceroutes and relays of the earlier days
+    ids = [e[0] for e in every]
+    with g.DB_LOCK:
+        for d in range(1, days + 1):
+            busy = 1.5 if (time.gmtime(NOW - d * 86400).tm_wday >= 5) else 1.0          # weekends
+            def msg(direction, frm, to, ch, name):
+                ts = NOW - d * 86400 - NOW % 86400 + int(rnd.triangular(5, 22, 16) * 3600)
+                conn.execute("INSERT INTO messages(ts, ts_iso, direction, from_id, to_id, channel, channel_name, text, is_read)"
+                             " VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)", (ts, g.iso_utc(ts), direction, frm, to, ch, name, "demo"))
+                return ts
+            for _ in range(int(rnd.randint(3, 9) * busy)):
+                msg("in", rnd.choice(ids), "^all", 0, "")
+            for _ in range(rnd.randint(0, 3)):
+                msg("in", rnd.choice(ids), "^all", 1, "OH2GAX")
+            for _ in range(int(rnd.randint(0, 4) * busy)):
+                msg("in", rnd.choice(ids), GW, None, None)
+            for _ in range(rnd.randint(1, 5)):
+                msg("out", None, rnd.choice(ids + [None, None]), 0, "")
+            for _ in range(rnd.randint(0, 6)):
+                ts = NOW - d * 86400 - rnd.randint(0, 80000)
+                sv = rnd.choices(["metar", "taf", "solar", "wspr", "fcast", "help", "trace"], [9, 4, 3, 3, 4, 1, 1])[0]
+                for st in ("req", "ok" if rnd.random() < 0.94 else "fail"):
+                    conn.execute("INSERT INTO service_log(ts, ts_iso, service, from_id, to_id, query, status, note)"
+                                 " VALUES (?, ?, ?, ?, ?, '', ?, '')", (ts, g.iso_utc(ts), sv, rnd.choice(ids), GW, st))
+            for _ in range(rnd.randint(0, 2)):
+                ts = NOW - d * 86400 - rnd.randint(0, 80000)
+                conn.execute("INSERT INTO traceroutes(created_ts, created_ts_iso, target_id, hop_limit, source, status)"
+                             " VALUES (?, ?, ?, 3, 'web', ?)", (ts, g.iso_utc(ts), rnd.choice(ids), rnd.choice(["done", "done", "timeout"])))
+        relayers = [("!5e10a002", 46), ("!5e20b001", 21), ("!5e20b014", 14), ("!5e10a001", 9), ("!5e20b002", 6), ("!5e20b007", 4)]
+        for d in range(0, days + 1):
+            day = NOW // 86400 - d
+            for nid, hops, often, _last in every:
+                n = int(rnd.gauss(70, 15) * often)
+                if hops == 0:
+                    conn.execute("INSERT OR REPLACE INTO relays(src, relayer, day, n, n1, last_ts, last_snr) VALUES (?, '=', ?, ?, 0, ?, NULL)",
+                                 (nid, day, max(1, n), day * 86400 + 40000))
+                    continue
+                rel = rnd.choices([r for r, _ in relayers], [w for _, w in relayers])[0]
+                if rel != nid:
+                    conn.execute("INSERT OR REPLACE INTO relays(src, relayer, day, n, n1, last_ts, last_snr) VALUES (?, ?, ?, ?, ?, ?, 2.0)",
+                                 (nid, rel, day, max(1, n), n if hops == 1 else 0, day * 86400 + 40000))
+        conn.commit()
+    g._STATS_CACHE.clear()
+
+
 def build_demo(g) -> None:
     """Fill the demo database through the gateway's own helpers."""
     conn = g.DB_CONN
@@ -475,7 +615,7 @@ def start_app():
     return g
 
 
-async def shoot(chrome: str | None, assets: str | None) -> None:
+async def shoot(chrome: str | None, assets: str | None, g=None) -> None:
     from playwright.async_api import async_playwright
     os.makedirs(IMG, exist_ok=True)
     outline = open(os.path.join(HERE, "guide_map_outline.geojson"), encoding="utf-8").read()
@@ -699,6 +839,25 @@ async def shoot(chrome: str | None, assets: str | None) -> None:
         await pg.wait_for_timeout(700)
         await snap(pg, "phone_menu", full=False)
         await ctx.close()
+
+        # ---- Debug -> Statistics, with a month of extra demo data (last, so nothing else changes) ----
+        if g is not None:
+            build_demo_stats(g)
+            ctx, pg, errs = await page(height=1700)
+            await ctx.add_init_script("try{localStorage.setItem('mg-stats-range','7d')}catch(e){}")
+            await pg.goto(base + "/debug?tab=stats")
+            await pg.wait_for_timeout(2500)
+            box = await pg.eval_on_selector("#stPlot_packets .u-over", "e => { const r = e.getBoundingClientRect(); return {x: r.x, y: r.y, w: r.width, h: r.height}; }")
+            await pg.mouse.move(box["x"] + box["w"] * 0.62, box["y"] + box["h"] * 0.4)
+            await pg.wait_for_timeout(400)
+            # down to the end of the first row of top lists (the whole page is too tall for a figure)
+            bottom = await pg.evaluate("document.querySelector('#stTables > div').getBoundingClientRect().bottom")
+            await pg.set_viewport_size({"width": 1440, "height": int(bottom) + 40})
+            await pg.wait_for_timeout(500)
+            await snap(pg, "stats", clip={"x": 0, "y": 0, "width": 1440, "height": bottom + 14})
+            if errs:
+                print("JS errors:", errs)
+            await ctx.close()
         await browser.close()
 
 
@@ -707,9 +866,9 @@ def main():
     ap.add_argument("--chrome")
     ap.add_argument("--assets")
     a = ap.parse_args()
-    start_app()
+    g = start_app()
     print("Screenshots ->", IMG)
-    asyncio.run(shoot(a.chrome, a.assets))
+    asyncio.run(shoot(a.chrome, a.assets, g))
     for f in (DEMO_DB, DEMO_DB + "-wal", DEMO_DB + "-shm", DEMO_TELEM, DEMO_TELEM + "-wal", DEMO_TELEM + "-shm"):
         try:
             os.remove(f)

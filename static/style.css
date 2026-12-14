@@ -87,6 +87,10 @@ main { flex: 1 0 auto; }
 }
 .mg-version { font: 500 .75rem/1 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--mg-muted); text-decoration: none; white-space: nowrap; }
 .mg-version:hover { color: var(--mg-accent); }
+/* The version needs room: with the menu folded (992-1199 px) and on wide screens. Between
+   them the open menu, the unread badge and the buttons fill the bar. */
+.mg-version { display: none; }
+@media (min-width: 992px) and (max-width: 1199.98px), (min-width: 1340px) { .mg-version { display: inline; } }
 .mg-icon-btn { width: 34px; height: 34px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 9px; }
 #newMsgBadge { white-space: nowrap; }
 
@@ -370,3 +374,30 @@ th.sortable.sort-asc, th.sortable.sort-desc { color: var(--mg-accent) !important
 a.node-link { color: inherit; text-decoration: none; }
 a.node-link:hover { text-decoration: underline; color: var(--mg-accent); }
 .lk { display: inline-block; width: 14px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: .3rem; }
+
+/* Debug -> Statistics */
+.st-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(9.6rem, 1fr)); gap: .75rem; margin-bottom: 1rem; }
+.st-tile { border: 1px solid var(--mg-border); border-radius: 12px; background: var(--mg-surface); padding: .65rem .85rem .6rem; min-width: 0; }
+.st-tile-label { font-size: .74rem; text-transform: uppercase; letter-spacing: .04em; color: var(--mg-muted); font-weight: 600; }
+.st-tile-num { font-size: 1.55rem; font-weight: 650; line-height: 1.25; font-variant-numeric: tabular-nums; }
+.st-tile-sub { font-size: .76rem; color: var(--mg-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.st-read { font-size: .75rem; color: var(--mg-muted); height: 1.15rem; line-height: 1.15rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.st-key { display: inline-block; margin-right: .9rem; white-space: nowrap; }
+.st-note { font-size: .74rem; color: var(--mg-muted); margin-top: .3rem; }
+.st-empty { color: var(--mg-muted); font-size: .85rem; padding: 1.4rem .9rem; text-align: center; }
+.st-table-card { height: 100%; }
+.st-table-title { font-weight: 600; font-size: .92rem; padding: .7rem .9rem .45rem; }
+.st-table-card .table th { font-size: .7rem; text-transform: uppercase; letter-spacing: .04em; color: var(--mg-muted); font-weight: 600; white-space: nowrap; }
+.st-table-card .table td:first-child, .st-table-card .table th:first-child { padding-left: .9rem; }
+.st-table-card .table td:last-child, .st-table-card .table th:last-child { padding-right: .9rem; }
+.st-table-card .table td:first-child { overflow-wrap: anywhere; min-width: 7rem; }
+.st-share { width: 22%; min-width: 3.5rem; }
+.st-pct { width: 3.4rem; color: var(--mg-muted); }
+.st-bar { height: .5rem; border-radius: 4px; background: color-mix(in srgb, var(--mg-muted) 16%, transparent); overflow: hidden; }
+.st-bar > span { display: block; height: 100%; border-radius: 4px; background: var(--mg-accent); }
+@media (max-width: 575.98px) {
+  .st-share { width: 0; min-width: 0; padding: 0 !important; }
+  .st-read { height: 2.3rem; white-space: normal; }
+  .st-share .st-bar { display: none; }
+  .st-table-card .table td, .st-table-card .table th { padding-left: .35rem; padding-right: .35rem; }
+}

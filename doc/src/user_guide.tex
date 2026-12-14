@@ -43,7 +43,7 @@
 \pagestyle{fancy}
 \fancyhf{}
 \fancyhead[L]{\small\itshape Meshtastic Gateway --- how to read and use the web page}
-\fancyhead[R]{\small\itshape User guide, version 1.29 --- December 2026}
+\fancyhead[R]{\small\itshape User guide, version 1.30 --- December 2026}
 \fancyfoot[C]{\small\thepage}
 \renewcommand{\headrulewidth}{0.3pt}
 \hypersetup{pdftitle={Meshtastic Gateway - User guide},pdfauthor={Otso Laakso, OH2GAX}}
@@ -69,7 +69,7 @@
 \begin{document}
 \thispagestyle{plain}
 \begin{center}
-{\small Meshtastic Gateway project \quad$\cdot$\quad User guide, version 1.29 \quad$\cdot$\quad 13 December 2026}\par\vspace{10pt}
+{\small Meshtastic Gateway project \quad$\cdot$\quad User guide, version 1.30 \quad$\cdot$\quad 14 December 2026}\par\vspace{10pt}
 {\LARGE\bfseries Meshtastic Gateway}\par\vspace{5pt}
 {\large\bfseries How to read and use the web page:\\ nodes, messages, the map, services and the gateway itself}\par\vspace{8pt}
 {\normalsize Otso Laakso (OH2GAX)}\par
@@ -450,7 +450,7 @@ When nobody has heard the beacon for an hour the reply is \cmd{No propagation}, 
 \section{Debug}\label{sec:debug}
 \fig{debug.jpg}{1.0}{The Debug page, tab \ui{Packets}: the latest raw packets, filtered by type and node.}
 
-The Debug page has two tabs: \ui{Packets}, described here, and \ui{Telemetry}, the graphs of Section~\ref{sec:telemetry}. The \ui{Packets} tab shows the raw packets the radio has passed to the gateway, newest first, as the Meshtastic library sees them. It keeps the last 300 packets in memory (they are not stored; a restart empties the list).
+The Debug page has three tabs: \ui{Packets}, described here, \ui{Telemetry}, the graphs of Section~\ref{sec:telemetry}, and \ui{Statistics} (Section~\ref{sec:stats}). The \ui{Packets} tab shows the raw packets the radio has passed to the gateway, newest first, as the Meshtastic library sees them. It keeps the last 300 packets in memory (they are not stored; a restart empties the list).
 \begin{itemize}[leftmargin=1.2em]
 \item \ui{Type}: all, text messages, positions or other packets (telemetry, node info, routing \dots).
 \item \ui{Node}: only the packets from one node. \ui{Last N}: how many are shown. \ui{Refresh}: every 1--10 seconds.
@@ -482,6 +482,32 @@ Besides messages and positions, nodes send \emph{telemetry}: their own \emph{dev
 \lead{Reading the graphs.} \emph{Channel utilisation} above about 25\,\% means a busy mesh, in which the firmware starts to hold back its own traffic. An \emph{uptime} line that drops to zero shows a restart of the node. A battery that falls a little every night and recovers every day is a healthy solar node; one that falls a little more every week needs a bigger panel or battery.
 
 \lead{Storage.} Telemetry is kept in its own database file, \cmd{telemetry.db}, next to the main database, for 365~days by default (the time is set on the Status page, Section~\ref{sec:status}). Each value takes about 25~bytes: with some twenty nodes reporting every 30~minutes that is around 40--90\,MB a year, a small part of a memory card.
+
+\section{Statistics}\label{sec:stats}
+\fig{stats.jpg}{1.0}{Debug $\rightarrow$ \ui{Statistics}, the last 7~days: the totals, the graphs with one bar per six hours, and the first three of the top lists.}
+
+The \ui{Statistics} tab of the Debug page sums up what the gateway has heard. \ui{24 h}, \ui{7 d}, \ui{30 d} and \ui{1 y} choose the period; the page remembers the choice and refreshes itself every minute.
+
+\lead{The totals} on top: the \emph{nodes heard} and how many of them directly (without a relay in between), \emph{new nodes}, the \emph{packets heard} with the share that arrived directly, \emph{messages} received (direct and on channels) and sent, \emph{positions} stored for the map, \emph{traceroutes} and \emph{service requests}.
+
+\lead{The graphs} have one bar per hour (24~h), six hours (7~d), day (30~d) or week (1~y); the last bar is still filling. Point at a bar to read its numbers above the graph; the same moment is marked in the other graphs.
+\begin{itemize}[leftmargin=1.2em]
+\item \ui{Nodes heard}: how many different nodes were heard in each bar, coloured by the fewest hops their packets needed: \emph{direct} (green), \emph{1~hop}, \emph{2~hops}, \emph{3~or more}. It shows how far the gateway hears, and the daily rhythm of the mesh.
+\item \ui{Packets heard}: all packets from other nodes --- positions, telemetry, node info, messages --- by the hops each packet travelled.
+\item \ui{Messages}: text messages received directly, received on channels, and sent by the gateway (with the replies of the services).
+\item \ui{Channel use}: how busy the radio channel is and how much of the time the gateway itself transmits, as measured by its own radio (the same values as in its Telemetry graphs).
+\end{itemize}
+With local time chosen in the top bar, the bars follow your clock: a day runs from midnight to midnight local time. Weeks start on Monday.
+
+\lead{The top lists} under the graphs, each with its share as a bar:
+\begin{itemize}[leftmargin=1.2em]
+\item \ui{Most active nodes}: the nodes the gateway heard most packets from, and how near each came (fewest hops).
+\item \ui{Busiest relays}: the nodes that passed most packets of other nodes on to the gateway, and for how many nodes. These are the nodes your gateway depends on (see \ui{Heard via} in Section~\ref{sec:node}).
+\item \ui{Packets by type}: what the traffic is made of. \emph{Encrypted} packets belong to channels whose key the gateway does not have; it hears them but cannot read them.
+\item \ui{Channel messages}, \ui{Hardware} (the models of the nodes heard), \ui{Services and traceroutes}, and \ui{New nodes} with the time each was first heard.
+\end{itemize}
+
+\infobox{Counted from version v.14122026 on.}{Most of the statistics are counted from data the gateway stores anyway, so they reach back as far as that data: the signal history, messages, positions and logs. Three things are counted only since this version was installed: the packet types, the split of packets by hops (older packets are shown grey, \emph{not known}) and new nodes. \ui{New nodes} counts nodes with a name; the page tells from when each count starts. The busiest relays are counted per day and kept for 60~days.}
 
 \section{What's new, Guides and About}\label{sec:whatsnew}
 \figpair{whatsnew.jpg}{guides.jpg}{fig:whatsnew}{}{The window opened with the sparkle button. Left: What's new. Right: Guides, where this guide is.}
@@ -577,6 +603,7 @@ test my signal from the field & DM \cmd{cmd ping} to the gateway node \\
 get a weather forecast & DM \cmd{cmd fcast Vantaa} (or just \cmd{cmd fcast} for your own position) \\
 see a node's battery and sensors & the graph button on its row in \ui{Active Nodes}, or \ui{Debug} $\rightarrow$ \ui{Telemetry} \\
 zoom into a graph & drag across it; double-click to zoom out \\
+see how busy the mesh has been & \ui{Debug} $\rightarrow$ \ui{Statistics} \\
 keep telemetry longer or shorter & \ui{Status} $\rightarrow$ \ui{Keep telemetry for} \\
 see what changed & the sparkle button $\rightarrow$ \ui{What's new} \\
 see times in Finnish time & the \ui{UTC} button in the top bar $\rightarrow$ \ui{Local} \\

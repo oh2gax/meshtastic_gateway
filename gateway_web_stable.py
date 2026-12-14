@@ -1167,6 +1167,16 @@ def init_db(conn: sqlite3.Connection) -> None:
                 except Exception:
                     pass
 
+        # Statistics: when a node was heard for the first time. Nodes known before
+        # this column existed keep NULL ("before the statistics began").
+        if not _col_exists(cur, "nodes", "first_seen_ts"):
+            try:
+                cur.execute("ALTER TABLE nodes ADD COLUMN first_seen_ts INTEGER;")
+            except Exception as e:
+                print(f"[DB] first_seen_ts: {e}")
+        cur.execute("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)")
+        cur.execute("INSERT OR IGNORE INTO settings(key, value) VALUES('stats_since_ts', ?)", (str(utc_ts()),))
+
         # Signal of the last packet heard DIRECTLY (0 hops) from each node. The
         # last_rssi/last_snr columns describe the last hop, which for a relayed
         # packet is the relay, not the node.
@@ -1314,6 +1324,22 @@ def init_db(conn: sqlite3.Connection) -> None:
         cur.execute("CREATE INDEX IF NOT EXISTS idx_traceroutes_created ON traceroutes(created_ts);")
         cur.execute("CREATE INDEX IF NOT EXISTS idx_traceroutes_packet ON traceroutes(packet_id);")
 
+        # Service log. log_service_event() also creates it, but the node page and the
+        # statistics read it before the first request has been logged.
+        cur.execute("""CREATE TABLE IF NOT EXISTS service_log (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            ts INTEGER NOT NULL,
+            ts_iso TEXT NOT NULL,
+            service TEXT NOT NULL,
+            from_id TEXT,
+            to_id TEXT,
+            query TEXT,
+            status TEXT,
+            note TEXT
+        );""")
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_service_log_ts ON service_log(ts);")
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_service_log_service_ts ON service_log(service, ts);")
+
         conn.commit()
 
 
@@ -1454,8 +1480,8 @@ def upsert_node(conn: sqlite3.Connection,
         INSERT INTO nodes(node_id, node_num, long_name, short_name, hw_model, macaddr,
                           last_seen_ts, last_seen_iso, last_rssi, last_snr,
                           last_lat, last_lon, last_alt, last_pos_ts, last_pos_iso,
-                          last_hops)
-        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                          last_hops, first_seen_ts)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
         ON CONFLICT(node_id) DO UPDATE SET
             node_num = COALESCE(excluded.node_num, nodes.node_num),
             long_name = COALESCE(excluded.long_name, nodes.long_name),
@@ -1495,7 +1521,7 @@ END,
         """, (node_id, node_num, long_name, short_name, hw_model, macaddr,
               seen_ts, seen_iso, last_rssi, last_snr,
               lat, lon, alt, pos_ts, pos_iso,
-              last_hops))
+              last_hops, min(seen_ts, utc_ts())))
         conn.commit()
 
 def update_node_direct_signal(conn: sqlite3.Connection, node_id: str, rssi: Optional[float],
@@ -2879,6 +2905,14 @@ def telemetry_connect(path: Optional[str] = None) -> sqlite3.Connection:
                 n          INTEGER NOT NULL DEFAULT 0,
                 PRIMARY KEY (node_num, metric)
             ) WITHOUT ROWID""")
+        # Statistics: packets heard per half hour by type and by hops, see stats_note()
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS pkt_counts (
+                bucket INTEGER NOT NULL,
+                kind   TEXT NOT NULL,
+                n      INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (bucket, kind)
+            ) WITHOUT ROWID""")
         conn.commit()
     return conn
 
@@ -3189,6 +3223,10 @@ def _retention_loop() -> None:
             relays_prune(DB_CONN)
         except Exception as e:
             print(f"[RELAYS] prune error: {e}")
+        try:
+            stats_prune(TELEM_CONN, telemetry_retention_days(DB_CONN))
+        except Exception as e:
+            print(f"[STATS] prune error: {e}")
         time.sleep(RETENTION_INTERVAL_SEC)
 
 
@@ -3527,6 +3565,330 @@ def relays_prune(conn: sqlite3.Connection) -> int:
         cur = conn.execute("DELETE FROM relays WHERE day < ?", (utc_ts() // 86400 - RELAY_KEEP_DAYS,))
         conn.commit()
         return cur.rowcount or 0
+
+
+# -------------------------
+# Statistics (Debug -> Statistics): what the gateway has heard over a day, a
+# week, a month or a year.
+#
+# Most of it is counted from what is stored anyway: the signal history
+# (telemetry.db, metrics 202/203: fewest hops and packets per node and half
+# hour), messages, positions, traceroutes, the service log and the relay counts.
+# Two things are counted only for the statistics, from STATS_SINCE_KEY on:
+#   - pkt_counts (telemetry.db): packets per half hour by type ("p:<PORTNUM>")
+#     and by hops travelled ("h:0" .. "h:7", "h:?"), collected in memory and
+#     written once a minute;
+#   - nodes.first_seen_ts: when a node was heard for the first time.
+# -------------------------
+STATS_RANGES = {"24h": (86400, 3600), "7d": (7 * 86400, 6 * 3600),
+                "30d": (30 * 86400, 86400), "1y": (365 * 86400, 7 * 86400)}     # period, width of one bar
+STATS_CACHE_SEC = {"24h": 20, "7d": 60, "30d": 300, "1y": 900}
+STATS_SINCE_KEY = "stats_since_ts"
+STATS_PORT_LABELS = {
+    "TEXT_MESSAGE_APP": "Text messages", "TEXT_MESSAGE_COMPRESSED_APP": "Text messages (compressed)",
+    "POSITION_APP": "Positions", "TELEMETRY_APP": "Telemetry", "NODEINFO_APP": "Node info",
+    "ROUTING_APP": "Routing (ACKs and errors)", "TRACEROUTE_APP": "Traceroute",
+    "NEIGHBORINFO_APP": "Neighbour info", "ADMIN_APP": "Admin", "WAYPOINT_APP": "Waypoints",
+    "MAP_REPORT_APP": "Map reports", "STORE_FORWARD_APP": "Store and forward",
+    "RANGE_TEST_APP": "Range test", "DETECTION_SENSOR_APP": "Detection sensor",
+    "PAXCOUNTER_APP": "Pax counter", "REMOTE_HARDWARE_APP": "Remote hardware",
+    "ATAK_PLUGIN": "ATAK", "ATAK_FORWARDER": "ATAK", "ENCRYPTED": "Encrypted (another channel's key)",
+    "UNKNOWN": "Unknown",
+}
+_STAT_ACC: Dict[Tuple[int, str], int] = {}
+_STAT_LOCK = threading.Lock()
+_STATS_CACHE: Dict[Tuple[str, int], Tuple[float, Dict[str, Any]]] = {}
+
+
+def stats_note(ts: int, port: Any, hops: Optional[int]) -> None:
+    """Count one heard packet by type and by hops (in memory; stats_flush() stores it)."""
+    now = utc_ts()
+    ts = int(ts) if ts and abs(int(ts) - now) < 86400 else now       # a radio without a clock
+    bucket = ts - ts % SIGNAL_BUCKET_SEC
+    p = re.sub(r"[^A-Z0-9_]", "", str(port or "UNKNOWN").upper())[:40] or "UNKNOWN"
+    try:
+        h = "?" if hops is None else str(max(0, min(int(hops), 7)))
+    except (TypeError, ValueError):
+        h = "?"
+    with _STAT_LOCK:
+        for kind in ("p:" + p, "h:" + h):
+            _STAT_ACC[(bucket, kind)] = _STAT_ACC.get((bucket, kind), 0) + 1
+
+
+def stats_flush() -> int:
+    """Add the counts collected in memory to pkt_counts (about once a minute and at exit)."""
+    with _STAT_LOCK:
+        items = list(_STAT_ACC.items())
+        _STAT_ACC.clear()
+    if not items:
+        return 0
+    try:
+        with TELEM_LOCK:
+            TELEM_CONN.executemany("""
+                INSERT INTO pkt_counts(bucket, kind, n) VALUES (?, ?, ?)
+                ON CONFLICT(bucket, kind) DO UPDATE SET n = n + excluded.n""",
+                                   [(b, k, n) for (b, k), n in items])
+            TELEM_CONN.commit()
+    except Exception:
+        with _STAT_LOCK:                     # keep them for the next try
+            for key, n in items:
+                _STAT_ACC[key] = _STAT_ACC.get(key, 0) + n
+        raise
+    return len(items)
+
+
+def stats_prune(conn: sqlite3.Connection, retention_days: int, now: Optional[int] = None) -> int:
+    cutoff = int(now if now is not None else utc_ts()) - int(retention_days) * 86400
+    with TELEM_LOCK:
+        cur = conn.execute("DELETE FROM pkt_counts WHERE bucket < ?", (cutoff,))
+        conn.commit()
+        return cur.rowcount or 0
+
+
+def _stats_bucket(ts: int, size: int, off: int) -> int:
+    """Start of the bar that holds ts. Bars follow the viewer's clock (off =
+    seconds east of UTC): days start at midnight there, weeks on Monday."""
+    shift = off + (3 * 86400 if size == 7 * 86400 else 0)        # 1 Jan 1970 was a Thursday
+    return (int(ts) + shift) // size * size - shift
+
+
+def _stats_port_label(port: str) -> str:
+    if port in STATS_PORT_LABELS:
+        return STATS_PORT_LABELS[port]
+    if port.isdigit():
+        return "Port " + port
+    return port[:-4].replace("_", " ").capitalize() if port.endswith("_APP") else port.replace("_", " ").capitalize()
+
+
+def stats_query(conn: sqlite3.Connection, tconn: sqlite3.Connection, rng: str, tz_min: int,
+                my_id: Optional[str], now: Optional[int] = None) -> Dict[str, Any]:
+    """Everything the Statistics tab shows for one period."""
+    span, size = STATS_RANGES.get(rng, STATS_RANGES["24h"])
+    now = int(now if now is not None else utc_ts())
+    off = int(tz_min) * 60
+    t0 = _stats_bucket(now - span, size, off)
+    nb = (_stats_bucket(now, size, off) - t0) // size + 1
+    xs = [t0 + i * size for i in range(nb)]
+
+    def idx(ts: Any) -> int:
+        i = (int(ts) - t0) // size
+        return i if 0 <= i < nb else -1
+
+    def zeros() -> List[int]:
+        return [0] * nb
+
+    my_num = node_num_from_id(my_id) if my_id else None
+    try:
+        since = int(get_setting(conn, STATS_SINCE_KEY, "0") or 0)
+    except (TypeError, ValueError):
+        since = 0
+
+    # ---- signal history: packets and fewest hops per node and bar
+    per_bar: List[Dict[int, List[Any]]] = [dict() for _ in range(nb)]     # node -> [packets, fewest hops]
+    per_node: Dict[int, List[Any]] = {}
+
+    def add_sig(num: int, ts: int, packets: Optional[float], hops: Optional[float]) -> None:
+        i = idx(ts)
+        if i < 0 or num == my_num:
+            return
+        for d in (per_bar[i], per_node):
+            e = d.get(num)
+            if e is None:
+                e = d[num] = [0, None]
+            if packets:
+                e[0] += int(packets)
+            if hops is not None and (e[1] is None or hops < e[1]):
+                e[1] = int(hops)
+
+    # Summed per node and bar by SQLite, one primary-key range per node, so a year of
+    # half hours comes back as a few thousand rows.
+    shift = off + (3 * 86400 if size == 7 * 86400 else 0)
+    sig_rows = []
+    with TELEM_LOCK:
+        for metric, agg in ((203, "SUM"), (202, "MIN")):
+            sig_rows += [(num, metric, b * size - shift, v) for num, b, v in tconn.execute(f"""
+                SELECT s.node_num, (s.ts + ?) / ? AS b, {agg}(s.value)
+                FROM series se CROSS JOIN samples s ON s.node_num = se.node_num AND s.metric = se.metric
+                WHERE se.metric = ? AND se.last_ts >= ? AND s.ts >= ? AND s.ts <= ?
+                GROUP BY s.node_num, b""", (shift, size, metric, t0, t0, now))]
+        cnt_rows = tconn.execute("SELECT bucket, kind, n FROM pkt_counts WHERE bucket >= ? AND bucket <= ?",
+                                 (t0 - SIGNAL_BUCKET_SEC, now)).fetchall()
+        chan_rows = []
+        if my_num is not None:
+            chan_rows = tconn.execute("SELECT metric, ts, value FROM samples WHERE node_num = ? AND metric IN (3, 4)"
+                                      " AND ts >= ? AND ts <= ?", (my_num, t0, now)).fetchall()
+    for num, metric, ts, value in sig_rows:
+        if value is None:
+            continue
+        add_sig(num, ts, value if metric == 203 else None, value if metric == 202 else None)
+    with _SIG_LOCK:                           # the half hour that is still being counted
+        running = [(num, a["bucket"], a["packets"], a["hops_min"]) for num, a in _SIG_ACC.items()]
+    for num, bucket, packets, hops in running:
+        add_sig(num, bucket, packets, hops)
+
+    nodes_c = {k: zeros() for k in ("h0", "h1", "h2", "h3", "hu")}
+    pk_total = zeros()
+    for i, d in enumerate(per_bar):
+        for packets, hops in d.values():
+            pk_total[i] += packets
+            nodes_c["hu" if hops is None else "h%d" % min(hops, 3)][i] += 1
+
+    # ---- packets by hops and by type (counted since `since`)
+    with _STAT_LOCK:
+        cnt_rows = list(cnt_rows) + [(b, k, n) for (b, k), n in _STAT_ACC.items()]
+    pk_c = {k: zeros() for k in ("h0", "h1", "h2", "h3", "hu")}
+    types: Dict[str, int] = {}
+    hop_known = hop_direct = 0
+    for bucket, kind, n in cnt_rows:
+        i = idx(bucket)
+        if i < 0:
+            continue
+        if kind.startswith("h:"):
+            h = kind[2:]
+            pk_c["hu" if h == "?" else "h%d" % min(int(h), 3)][i] += n
+            if h != "?":
+                hop_known += n
+                hop_direct += n if h == "0" else 0
+        elif kind.startswith("p:"):
+            types[kind[2:]] = types.get(kind[2:], 0) + n
+    for i in range(nb):       # packets heard before the split was counted: hops not known
+        split = sum(pk_c[k][i] for k in pk_c)
+        if pk_total[i] > split:
+            pk_c["hu"][i] += pk_total[i] - split
+        else:
+            pk_total[i] = split
+    type_total = sum(types.values())
+    type_list = [{"port": p, "label": _stats_port_label(p), "n": n}
+                 for p, n in sorted(types.items(), key=lambda kv: (-kv[1], kv[0]))]
+
+    # ---- the gateway's own radio: channel utilization and air time, mean per bar
+    chan = {3: [[0.0, 0] for _ in range(nb)], 4: [[0.0, 0] for _ in range(nb)]}
+    for metric, ts, value in chan_rows:
+        i = idx(ts)
+        if i >= 0 and value is not None:
+            chan[metric][i][0] += value
+            chan[metric][i][1] += 1
+    chan_out = {name: [round(s / n, 2) if n else None for s, n in chan[m]] for m, name in ((3, "cu"), (4, "air"))}
+
+    # ---- main database
+    msg = {k: zeros() for k in ("dm", "bc", "out")}
+    channels: Dict[int, List[Any]] = {}          # channel index -> [received, sent, a stored name]
+    with DB_LOCK:
+        conn.row_factory = sqlite3.Row
+        cur = conn.cursor()
+        for r in cur.execute(f"""SELECT ts, direction, {BROADCAST_SQL} AS bc, channel, channel_name
+                                 FROM messages WHERE ts >= ? AND ts <= ?""", (t0, now)).fetchall():
+            i = idx(r["ts"])
+            if i < 0:
+                continue
+            out = r["direction"] == "out"
+            msg["out" if out else ("bc" if r["bc"] else "dm")][i] += 1
+            if r["bc"]:
+                try:        # packets on the primary channel carry no channel number
+                    ch = int(r["channel"] or 0)
+                except (TypeError, ValueError):
+                    ch = 0
+                e = channels.setdefault(ch, [0, 0, ""])
+                e[1 if out else 0] += 1
+                e[2] = e[2] or (r["channel_name"] or "").strip()
+        ch_now = {r[0]: (r[1] or "").strip() for r in cur.execute(
+            "SELECT ch_index, name FROM channels WHERE device_id = ?", (my_id or "",)).fetchall()}
+        pos_n, pos_nodes = cur.execute("SELECT COUNT(*), COUNT(DISTINCT node_id) FROM positions WHERE ts >= ? AND ts <= ?",
+                                       (t0, now)).fetchone()
+        tr = {r[0]: r[1] for r in cur.execute("SELECT status, COUNT(*) FROM traceroutes WHERE created_ts >= ?"
+                                              " GROUP BY status", (t0,)).fetchall()}
+        services: Dict[str, List[int]] = {}
+        try:
+            for service, status, n in cur.execute("SELECT service, status, COUNT(*) FROM service_log WHERE ts >= ?"
+                                                  " GROUP BY service, status", (t0,)).fetchall():
+                if status in ("req", "fail"):
+                    services.setdefault(service or "?", [0, 0])[0 if status == "req" else 1] += n
+        except sqlite3.OperationalError:
+            pass
+        n_heard, n_direct = cur.execute("""SELECT COUNT(*), SUM(CASE WHEN direct_ts >= ? THEN 1 ELSE 0 END)
+                                           FROM nodes WHERE last_seen_ts >= ? AND node_id != ?""",
+                                        (t0, t0, my_id or "")).fetchone()
+        hw = cur.execute("""SELECT COALESCE(NULLIF(TRIM(hw_model), ''), '') AS hw, COUNT(*) AS n FROM nodes
+                            WHERE last_seen_ts >= ? AND node_id != ? GROUP BY hw ORDER BY n DESC, hw""",
+                         (t0, my_id or "")).fetchall()
+        new_rows = cur.execute("""SELECT node_id, long_name, short_name, first_seen_ts FROM nodes
+                                  WHERE first_seen_ts >= ? AND node_id != ?
+                                    AND (TRIM(COALESCE(long_name, '')) != '' OR TRIM(COALESCE(short_name, '')) != '')
+                                  ORDER BY first_seen_ts DESC""", (max(t0, since + 1), my_id or "")).fetchall()
+        day0 = t0 // 86400
+        rel_direct, rel_total = cur.execute("""SELECT SUM(CASE WHEN relayer = '=' THEN n ELSE 0 END), SUM(n)
+                                               FROM relays WHERE day >= ?""", (day0,)).fetchone()
+        rel_rows = cur.execute("""SELECT relayer, SUM(n) AS n, COUNT(DISTINCT src) AS srcs FROM relays
+                                  WHERE day >= ? AND relayer LIKE '!%' GROUP BY relayer ORDER BY n DESC, relayer LIMIT 8""",
+                               (day0,)).fetchall()
+        names = {r[0]: (r[1], r[2]) for r in cur.execute("SELECT node_id, long_name, short_name FROM nodes").fetchall()}
+
+    def name_of(node_id: str) -> str:
+        ln, sn = names.get(node_id, (None, None))
+        return node_display(ln, sn, node_id)
+
+    top = sorted(per_node.items(), key=lambda kv: (-kv[1][0], kv[0]))[:10]
+    pk_sum = sum(pk_total)
+    top_nodes = [{"id": node_id_from_num(num), "name": name_of(node_id_from_num(num)), "n": e[0], "hops": e[1]}
+                 for num, e in top if e[0]]
+    hw_named = [{"hw": r["hw"], "n": r["n"]} for r in hw if r["hw"]]
+    hw_list = hw_named[:8]
+    hw_other = sum(x["n"] for x in hw_named[8:])
+    if hw_other:
+        hw_list.append({"hw": "other models", "n": hw_other})
+    hw_unknown = sum(r["n"] for r in hw if not r["hw"])
+    if hw_unknown:
+        hw_list.append({"hw": "not known", "n": hw_unknown})
+
+    if hop_known:
+        direct_pct: Optional[float] = round(100.0 * hop_direct / hop_known, 1)
+    elif rel_total:
+        direct_pct = round(100.0 * (rel_direct or 0) / rel_total, 1)
+    else:
+        direct_pct = None
+    tr_total = sum(tr.values())
+    return {
+        "range": rng, "t0": t0, "t1": now, "bucket": size, "x": xs, "since": since, "my_id": my_id or "",
+        "tiles": {
+            "nodes": n_heard or 0, "nodes_direct": n_direct or 0,
+            "new_nodes": len(new_rows), "packets": pk_sum, "direct_pct": direct_pct,
+            "msg_dm": sum(msg["dm"]), "msg_bc": sum(msg["bc"]), "msg_out": sum(msg["out"]),
+            "positions": pos_n or 0, "pos_nodes": pos_nodes or 0,
+            "traces": tr_total, "traces_ok": tr.get("done", 0),
+            "service_req": sum(v[0] for v in services.values()), "service_fail": sum(v[1] for v in services.values()),
+        },
+        "charts": {"nodes": nodes_c, "packets": pk_c, "messages": msg, "chan": chan_out},
+        "tables": {
+            "top_nodes": top_nodes, "packets": pk_sum,
+            "relays": [{"id": r["relayer"], "name": name_of(r["relayer"]), "n": r["n"], "srcs": r["srcs"]} for r in rel_rows],
+            "relay_total": (rel_total or 0) - (rel_direct or 0), "relay_from": day0 * 86400,
+            "types": type_list, "type_total": type_total,
+            # named as on the Broadcast page: the channel's present name, else the one stored with the message
+            "channels": [{"name": ch_now.get(k) or v[2] or ("Primary channel" if k == 0 else "Channel %d" % k),
+                          "in": v[0], "out": v[1]}
+                         for k, v in sorted(channels.items(), key=lambda kv: (-(kv[1][0] + kv[1][1]), kv[0]))],
+            "hardware": hw_list,
+            "services": [{"service": k, "req": v[0], "fail": v[1]} for k, v in sorted(services.items(), key=lambda kv: (-kv[1][0], kv[0]))],
+            "traces": {"total": tr_total, "done": tr.get("done", 0), "timeout": tr.get("timeout", 0),
+                       "failed": tr.get("failed", 0)},
+            "new_nodes": [{"id": r["node_id"], "name": node_display(r["long_name"], r["short_name"], r["node_id"]),
+                           "ts": r["first_seen_ts"]} for r in new_rows[:12]],
+        },
+    }
+
+
+def stats_cached(rng: str, tz_min: int) -> Dict[str, Any]:
+    """stats_query() for the page; a long period is counted again only every few minutes."""
+    key = (rng, tz_min)
+    now = time.time()
+    hit = _STATS_CACHE.get(key)
+    if hit and hit[0] > now:
+        return hit[1]
+    data = stats_query(DB_CONN, TELEM_CONN, rng, tz_min, gateway.my_id)
+    if len(_STATS_CACHE) > 40:
+        _STATS_CACHE.clear()
+    _STATS_CACHE[key] = (now + STATS_CACHE_SEC.get(rng, 60), data)
+    return data
 
 
 def links_backfill_traceroutes(conn: sqlite3.Connection, my_id: Optional[str]) -> int:
@@ -4031,6 +4393,11 @@ class Gateway:
                     signal_note(node_num_from_id(from_id), rx_time, hops_v, rx_rssi, rx_snr)
                 except Exception as e:
                     print(f"[GW] signal history error: {e}")
+                try:      # statistics: by type and by hops
+                    stats_note(rx_time, decoded.get("portnum") if isinstance(decoded, dict)
+                               else ("ENCRYPTED" if packet.get("encrypted") is not None else None), hops_v)
+                except Exception as e:
+                    print(f"[GW] statistics error: {e}")
                 if hops_v == 0 and rx_snr is not None and self.my_id:
                     now_f = time.time()
                     if now_f - _LINK_LAST.get(from_id, 0) >= LINK_DIRECT_MIN_INTERVAL:
@@ -4500,6 +4867,10 @@ class Gateway:
                         signal_flush_old()
                     except Exception as e:
                         print(f"[GW] signal flush error: {e}")
+                    try:
+                        stats_flush()
+                    except Exception as e:
+                        print(f"[GW] statistics flush error: {e}")
                 # traceroutes: send the next queued one, time out unanswered ones
                 try:
                     self._process_traceroutes()
@@ -5553,7 +5924,8 @@ def services_toggle():
 @app.get("/debug")
 def debug_view():
     debug_nodes = list_debug_nodes(DB_CONN, limit=200)
-    tab = "telemetry" if request.args.get("tab") == "telemetry" else "packets"
+    tab = request.args.get("tab")
+    tab = tab if tab in ("telemetry", "stats") else "packets"
     return render_template(
         "debug.html", host=HOST, extra_head="",
         debug_nodes=debug_nodes,
@@ -5606,6 +5978,23 @@ def telemetry_data_json():
     ln, sn = _node_names().get(data["node"], (None, None))
     data["name"] = node_display(ln, sn, data["node"])
     return jsonify(data)
+
+
+@app.get("/stats/data.json")
+def stats_data_json():
+    rng = request.args.get("range") or "24h"
+    if rng not in STATS_RANGES:
+        rng = "24h"
+    try:        # minutes east of UTC, when the page shows local time; half-hour steps like the stored counts
+        tz_min = int(float(request.args.get("tz") or 0))
+    except ValueError:
+        tz_min = 0
+    tz_min = max(-840, min(840, tz_min)) // 30 * 30
+    try:
+        return jsonify(stats_cached(rng, tz_min))
+    except Exception as e:
+        print(f"[WEB] statistics error: {e!r}")
+        return jsonify({"error": "statistics not available"}), 500
 
 
 @app.get("/telemetry/csv")
@@ -5917,3 +6306,7 @@ if __name__ == "__main__":
             print(f"[GW] signal history: kept the running half hour of {signal_save_state(DB_CONN)} nodes")
         except Exception as e:
             print(f"[GW] signal state save error: {e}")
+        try:
+            stats_flush()
+        except Exception as e:
+            print(f"[GW] statistics flush error: {e}")

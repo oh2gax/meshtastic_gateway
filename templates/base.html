@@ -79,7 +79,7 @@
          title="You have unread direct messages">
         <i class="bi bi-envelope-fill"></i> <span id="newMsgText">1 new</span>
       </a>
-      {% if app_version %}<a href="#" class="mg-version d-none d-lg-inline" id="navVersion"
+      {% if app_version %}<a href="#" class="mg-version" id="navVersion"
          title="Software version – click for what's new">{{ app_version }}</a>{% endif %}
       <button type="button" class="btn btn-outline-secondary btn-sm mg-icon-btn position-relative" id="whatsNewBtn"
               data-version="{{ app_version }}" title="What's new{% if app_version %} in {{ app_version }}{% endif %}">

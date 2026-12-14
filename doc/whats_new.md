@@ -4,6 +4,14 @@ Short notes for users of the web page, newest first. Each version is one day of 
 (v.DDMMYYYY). The full technical history is in CHANGELOG.md. The newest heading gives the
 version shown in the navigation bar.
 
+## v.14122026 — Statistics
+
+- **Statistics** — the Debug page has a new tab that shows what the gateway has heard over the last 24 hours, 7 days, 30 days or year. On top are the totals: nodes heard (and how many directly), new nodes, packets, messages received and sent, positions, traceroutes and service requests. Below are four graphs with one bar per hour, six hours, day or week: *Nodes heard* and *Packets heard* (both split by hops: direct, 1 hop, 2 hops, 3 or more), *Messages* (direct, channels, sent) and *Channel use* of the gateway's radio. Point at a bar to read its numbers.
+- **Top lists** — under the graphs: the most active nodes, the busiest relays (which nodes pass most packets on to the gateway), packets by type (positions, telemetry, node info, text …), messages per channel, the hardware models of the nodes heard, service requests and traceroutes, and the new nodes with the time they were first heard.
+- **Counted from now on** — three things are counted only since this version, so they fill up as time passes: the packet types, the split of packets by hops, and new nodes. Everything else uses what the gateway already had, so those graphs reach back as far as the stored data. The page tells from when a count starts.
+- **Small fixes** — a node's page gave an error on a freshly installed gateway until the first service request had come in. The top bar was a little wider than the screen at about 1200–1340 px when the unread badge was showing; the version label now gives way there.
+- **User guide 1.30** — a new section on Statistics.
+
 ## v.13122026 — Heard via: which node passes the packets on
 
 - **Heard via, Passes on** — a node's page now tells which node passed its packets on to the gateway (*Heard via*: directly, via Koto 12×, …) and, on a relay's page, whose packets it passed on (*Passes on*). Each packet names its last relay by the last two digits of its ID; the gateway matches them to the nodes it hears directly. Packets with exactly one relay show the whole path, and these relay links are now also drawn on the map with *Links*.

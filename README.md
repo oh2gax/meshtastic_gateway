@@ -80,7 +80,7 @@ The gateway performs lightweight schema migrations automatically on startup, so 
 - **Chat** — per-node DM thread with newest at the bottom and auto-scroll on open. Includes a node picker dropdown, optional auto-refresh, ACK status on outgoing rows, *Hops* annotation on incoming rows, and auto-marks DMs from the open conversation as read. Reachable from the navbar or from any *Chat* link in Inbox / Outbox / Active Nodes.
 - **Map** — last known positions of all heard nodes. Filled circles show node location (green = recent, blue = older); hovering a circle shows a small tooltip with the node's short name, and clicking opens a popup with full details (RSSI, SNR, hop count, last seen, lat/lon). The side list also shows hop count and distance per node, and can be sorted by last seen, distance, name or hops. Optional per-node track lines, either for the last 15 min … 30 days (default 1 hour, live) or for a chosen day and time range, and optional **links** between nodes that hear each other (see *Map* below). The map automatically uses light or dark tiles depending on the theme setting. The dark tiles are CARTO basemaps, which require a free CARTO API key (see *Configure the gateway* below) — without one the tiles still load but show a "API key required" watermark.
 - **Traceroute** — the path to a node and back, hop by hop with the SNR of each hop, started with one click from *Active Nodes* (▾ for the hop limit 1–7), from *Chat*, the map popup or the Traceroute page itself. Results are kept in a history (in pages of 10 / 20 / 50 / 100, the choice remembered) and can be drawn on the map (*Show on map*). One traceroute runs at a time, at least 30 s apart.
-- **Debug** — two tabs: *Packets*, a terminal-style view of raw JSON packets with pause/copy/filter controls, and *Telemetry*, line graphs of the battery, sensor and radio values the nodes send (see *Telemetry graphs* below).
+- **Debug** — three tabs: *Packets*, a terminal-style view of raw JSON packets with pause/copy/filter controls; *Telemetry*, line graphs of the battery, sensor and radio values the nodes send (see *Telemetry graphs* below); and *Statistics*, what the gateway has heard over a day, a week, a month or a year (see *Statistics* below).
 - **Status** — best-effort live node info from the interface plus the gateway's own connection state, and a *Maintenance* card with controls to remove "unknown" nodes (no name received) on demand and to remove a specific node chosen from a dropdown.
 - **Services** — enable/disable the combined METAR / TAF / Solar service, configure the reply delay, and see the latest service-traffic log.
 - **Send** — compose a direct message or a broadcast. When opened via a *Reply* link the reply target is always pre-selected, even if that node hasn't been heard recently.
@@ -291,6 +291,16 @@ When you're not on the Broadcast page, the navbar's *Broadcast* button itself ac
 
 - Shows raw incoming JSON packet data (*Packets* tab).
 - Supports pause/resume, copy-to-clipboard, and basic filtering.
+
+### Statistics
+
+**Debug → Statistics** shows what the gateway has heard over the last *24 h*, *7 d*, *30 d* or *1 y*:
+
+- **Totals** — nodes heard (and how many directly), new nodes, packets heard (and the share that arrived directly), messages received and sent, positions stored, traceroutes and service requests.
+- **Graphs** — one bar per hour, six hours, day or week: *Nodes heard* (different nodes per bar, by the fewest hops their packets needed), *Packets heard* (by the hops each packet travelled), *Messages* (direct, channels, sent) and *Channel use* (channel utilization and the gateway's own air time, from its radio). Pointing at a bar shows its numbers. With local time chosen in the top bar, days start at local midnight.
+- **Top lists** — most active nodes, busiest relays (the last relay of the packets heard), packets by type, messages per channel, hardware models, service requests and traceroutes, and new nodes.
+
+Nodes and packets per bar come from the signal history, messages and the rest from the main database, so they reach back as far as that data is kept. Three things are counted only from the first start of this version on (`stats_since_ts` in `settings`): packets by type and by hops (`pkt_counts` in `telemetry.db`, half-hour steps, written once a minute) and when a node was first heard (`nodes.first_seen_ts`; *New nodes* counts those that have a name). Data: `/stats/data.json?range=24h|7d|30d|1y&tz=<minutes east of UTC>`.
 
 ### Node page
 

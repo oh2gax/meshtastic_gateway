@@ -6,6 +6,33 @@ User-facing notes are in `doc/whats_new.md` (shown in the What's new window).
 
 ---
 
+## [2026-12-14]
+
+### Added
+- **Statistics tab** (Debug → Statistics, `/debug?tab=stats`): totals, four graphs and seven top lists for the last
+  24 h / 7 d / 30 d / 1 y. `stats_query()` counts everything into bars of 1 h / 6 h / 1 d / 1 week; with local time
+  chosen the bars follow the viewer's clock (`tz=` minutes east of UTC, days start at local midnight, weeks on
+  Monday). Served by `/stats/data.json?range=&tz=`, cached 20 s (24 h) to 15 min (1 y) per period and zone.
+  Page code in `static/stats.js` (stacked uPlot bars, the value under the pointer read from the bar it is in),
+  styles `.st-*`. The tab refreshes every minute while it is open and redraws only when something has changed.
+  - From existing data: nodes and packets per bar from the signal history (telemetry.db, metrics 202 / 203, summed
+    per node and bar in SQL, plus the half hour still in memory); messages, positions, traceroutes, the service
+    log; the busiest relays and the direct share from `relays`; hardware from `nodes`; channel use from the
+    gateway's own telemetry (metrics 3 / 4).
+  - New counters (from `settings.stats_since_ts`, set at the first start of this version):
+    `pkt_counts(bucket, kind, n)` in telemetry.db — packets per half hour by type (`p:<PORTNUM>`, `p:ENCRYPTED`) and
+    by hops (`h:0`…`h:7`, `h:?`), collected in memory by `stats_note()` and written by `stats_flush()` once a
+    minute and at exit; pruned with the telemetry retention. `nodes.first_seen_ts` — when a node was first heard
+    (NULL for nodes known before); *New nodes* counts those that have a name.
+- `guide_shots.py`: `build_demo_stats()` adds a month of invented statistics data after the other figures are taken;
+  new figure `stats.jpg`.
+
+### Fixed
+- **Node page on a new installation**: `service_log` was created only when the first service request was logged, so
+  `/node/<id>` answered with an error until then. The table is now created with the others.
+- **Top bar wider than the screen** at about 1200–1340 px with the unread badge showing (since the version label was
+  added): the label is now hidden in that range (`.mg-version` media query instead of `d-lg-inline`).
+
 ## [2026-12-13]
 
 ### Added
